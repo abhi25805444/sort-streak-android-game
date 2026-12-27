@@ -1,7 +1,13 @@
 package com.example.game.ui
 
 import android.app.Application
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.SoundSynth
@@ -20,7 +26,6 @@ import com.example.game.model.PotKind
 import com.example.game.model.PuzzleLevel
 import com.example.game.model.RibbonSlot
 import com.example.game.model.canPickupSubChain
-import com.example.game.model.fullBloomBannerText
 import com.example.game.model.getValidDropTargets
 import com.example.game.model.hasAnyValidSubChainMove
 import com.example.game.model.validateSubChainDrop
@@ -43,10 +48,26 @@ enum class MoveMode {
     DRAGGING,
 }
 
+enum class ToastTier {
+    SMOOTH_MOVE,
+    BLOOM_CELEBRATION,
+    INVALID_MOVE,
+}
+
+/**
+ * Immutable notification payload so contents never collapse or empty out during exit transitions.
+ */
+data class ToastState(
+    val id: Long,
+    val text: String,
+    val tier: ToastTier,
+    val icon: ImageVector? = null,
+    val accentColor: Color? = null,
+)
+
 /**
  * Single Source of Truth for active pointer/selection interaction.
- * NEVER stores a copy of the flower list — the lifted sub-chain is always derived
- * live from activeRibbons[sourceCol].flowers.slice(startIndex until size).
+ * NEVER stores a copy of the flower list — always derived from activeRibbons[sourceCol].
  */
 data class ActiveMove(
     val sourceCol: Int,
@@ -108,6 +129,7 @@ data class GameUiState(
     val coins: Int = 100,
     val mosaicTilesUnlocked: Int = 0,
     val lastSeenMosaicTiles: Int = 0,
+    val prevMosaicTilesBeforeWin: Int = 0,
     val levelsCompletedTotal: Int = 0,
     val streak: Int = 0,
     val bestStreak: Int = 0,
@@ -123,13 +145,12 @@ data class GameUiState(
     val showRestartConfirm: Boolean = false,
     val showResetConfirm: Boolean = false,
     val showVictoryModal: Boolean = false,
+    val victoryStars: Int = 3,
+    val victoryHeadline: String = "IMPRESSIVE!",
     val lastEarnedCoins: Int = 0,
     val lastChestUnlocked: Boolean = false,
     val lastChestProgress: Int = 0,
-    val toastMessage: String? = null,
-    val isErrorToast: Boolean = false,
-    val calloutBannerText: String? = null,
-    val isBloomBanner: Boolean = false,
+    val activeToast: ToastState? = null,
     val landingJuice: LandingJuiceAnim? = null,
     val fullBloomAnim: FullBloomAnim? = null,
     val revealBursts: List<RevealBurstAnim> = emptyList(),
@@ -164,9 +185,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val history = ArrayDeque<GameBoardSnapshot>()
     private var timerJob: Job? = null
-    private var calloutJob: Job? = null
     private var toastJob: Job? = null
     private var animSeq = 1L
+    private var toastSeq = 1L
     private var extraSlotId = 990000L
     private var isAnimating = false
     private var savedCampaignLevel = 1
@@ -184,6 +205,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     coins = saved.coins,
                     mosaicTilesUnlocked = saved.mosaicTilesUnlocked,
                     lastSeenMosaicTiles = saved.lastSeenMosaicTiles,
+                    prevMosaicTilesBeforeWin = saved.mosaicTilesUnlocked,
                     levelsCompletedTotal = saved.levelsCompletedTotal,
                     streak = saved.currentStreak,
                     bestStreak = saved.bestStreak,
@@ -220,6 +242,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 activeMove = null,
                 hoveredCol = null,
                 validDropTargets = emptySet(),
+                activeToast = null,
             )
         }
     }
@@ -232,6 +255,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadLevel(levelNumber: Int, isDaily: Boolean) {
         stopTimer()
+        toastJob?.cancel()
         isAnimating = false
         history.clear()
         marimbaChainStep = 0
@@ -240,8 +264,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 isLoading = true,
                 showVictoryModal = false,
                 showRestartConfirm = false,
-                calloutBannerText = null,
-                toastMessage = null,
+                activeToast = null,
                 landingJuice = null,
                 fullBloomAnim = null,
                 activeMove = null,
@@ -368,8 +391,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun finishDrag(targetCol: Int?) {
-        val state = _uiState.value
-        val cur = state.activeMove
+        val cur = _uiState.value.activeMove
         if (cur == null || cur.mode != MoveMode.DRAGGING) {
             clearActiveMove()
             return
@@ -428,13 +450,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             DropValidationResult.COLOR_MISMATCH -> {
                 soundSynth.playInvalidDrop()
                 emitHaptic(GameHapticEvent.ErrorBuzz)
-                showToast("Connect same color.", isError = true)
+                showNotification(
+                    text = "Connect same color.",
+                    tier = ToastTier.INVALID_MOVE,
+                    icon = Icons.Rounded.WarningAmber,
+                    durationMs = 1650L,
+                )
                 clearActiveMove()
             }
             DropValidationResult.CAPACITY_EXCEEDED -> {
                 soundSynth.playInvalidDrop()
                 emitHaptic(GameHapticEvent.ErrorBuzz)
-                showToast("Not enough space.", isError = true)
+                showNotification(
+                    text = "Not enough space.",
+                    tier = ToastTier.INVALID_MOVE,
+                    icon = Icons.Rounded.WarningAmber,
+                    durationMs = 1650L,
+                )
                 clearActiveMove()
             }
             DropValidationResult.VALID -> {
@@ -513,12 +545,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        // Brief bouncy callouts above shelf
         val readyIdx = newRibbons.indexOfFirst { it.isFullBloom() }
         if (readyIdx < 0) {
             when {
-                matchesOwnEmptyTarget -> showCallout("Perfect Match", isBloom = false, durationMs = 1050L)
-                linkedSameColor -> showCallout("Nice Link", isBloom = false, durationMs = 950L)
+                matchesOwnEmptyTarget -> showNotification(
+                    text = "Perfect Match",
+                    tier = ToastTier.SMOOTH_MOVE,
+                    icon = Icons.Rounded.AutoAwesome,
+                    accentColor = headColor.midColor,
+                    durationMs = 1100L,
+                )
+                linkedSameColor -> showNotification(
+                    text = "Nice Link",
+                    tier = ToastTier.SMOOTH_MOVE,
+                    icon = Icons.Rounded.AutoAwesome,
+                    accentColor = headColor.midColor,
+                    durationMs = 1100L,
+                )
+                revealedAnim != null -> showNotification(
+                    text = "Smart Move",
+                    tier = ToastTier.SMOOTH_MOVE,
+                    icon = Icons.Rounded.AutoAwesome,
+                    accentColor = revealedAnim.color.midColor,
+                    durationMs = 1100L,
+                )
             }
         }
 
@@ -551,12 +601,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val nextCombo = state.bloomComboCount + 1
-        val banner = fullBloomBannerText(nextCombo)
+        val banner = when (nextCombo) {
+            1 -> "Full Bloom!"
+            2 -> "Nice!"
+            3 -> "Great!"
+            4 -> "Excellent!"
+            else -> "Amazing!"
+        }
         val hasQueue = state.queuedPots.isNotEmpty()
 
         soundSynth.playFullBloom(nextCombo)
         emitHaptic(GameHapticEvent.FullBloom)
-        showCallout(banner, isBloom = true, durationMs = 1300L)
+        showNotification(
+            text = banner,
+            tier = ToastTier.BLOOM_CELEBRATION,
+            icon = Icons.Rounded.AutoAwesome,
+            accentColor = bloomColor.midColor,
+            durationMs = 1350L,
+        )
 
         _uiState.update {
             it.copy(
@@ -604,7 +666,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         if (unlockTargets.isNotEmpty()) {
             soundSynth.playLockBreak()
-            showToast("Vine lock broken!", isError = false)
+            showNotification(
+                text = "Vine lock broken!",
+                tier = ToastTier.SMOOTH_MOVE,
+                icon = Icons.Rounded.Lock,
+                durationMs = 1200L,
+            )
             val ids = unlockTargets.map { it.id }.toSet()
             viewModelScope.launch {
                 delay(720L)
@@ -633,9 +700,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun triggerVictory() {
         stopTimer()
         val s = _uiState.value
+        val prevTiles = s.mosaicTilesUnlocked
         val isDaily = s.activeTab == GameTab.DAILY
         val reward = preferences.recordLevelWin(s.levelNumber, isDaily, s.currentLevel?.dailyDateKey)
         if (!isDaily) savedCampaignLevel = s.levelNumber + 1
+
+        val stars = when {
+            s.moves <= (s.totalTargetPots * 6).coerceAtLeast(12) -> 3
+            s.moves <= (s.totalTargetPots * 9).coerceAtLeast(18) -> 2
+            else -> 1
+        }
+        val headline = when {
+            stars == 3 && reward.newStreak >= 3 -> "GARDEN MASTER!"
+            stars == 3 -> "IMPRESSIVE!"
+            else -> "FULL BLOOM!"
+        }
+
         soundSynth.playVictoryFanfare()
         emitHaptic(GameHapticEvent.Victory)
         delay(220L)
@@ -644,13 +724,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 streak = reward.newStreak,
                 bestStreak = maxOf(it.bestStreak, reward.newStreak),
                 coins = reward.totalCoins,
+                prevMosaicTilesBeforeWin = prevTiles,
                 mosaicTilesUnlocked = reward.newMosaicTiles,
                 levelsCompletedTotal = it.levelsCompletedTotal + 1,
+                victoryStars = stars,
+                victoryHeadline = headline,
                 lastEarnedCoins = reward.coinsEarned,
                 lastChestUnlocked = reward.chestUnlocked,
                 lastChestProgress = reward.newChestProgress,
                 isDailyCompletedToday = if (isDaily) true else it.isDailyCompletedToday,
                 showVictoryModal = true,
+                activeToast = null,
             )
         }
     }
@@ -658,7 +742,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun triggerLockedFeedback(col: Int) {
         soundSynth.playInvalidDrop()
         emitHaptic(GameHapticEvent.ErrorBuzz)
-        showToast("Bloom the glowing Key Pot to unlock.", isError = true)
+        showNotification(
+            text = "Bloom the glowing Key Pot to unlock.",
+            tier = ToastTier.INVALID_MOVE,
+            icon = Icons.Rounded.Lock,
+            durationMs = 1800L,
+        )
         _uiState.update { it.copy(lockedShakeRibbonIndex = col) }
         viewModelScope.launch {
             delay(360L)
@@ -676,19 +765,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     activeHint = hint,
-                    activeMove = ActiveMove(
-                        sourceCol = hint.fromRibbon,
-                        startIndex = hint.fromIndex,
-                        mode = MoveMode.SELECTED,
-                    ),
+                    activeMove = ActiveMove(hint.fromRibbon, hint.fromIndex, MoveMode.SELECTED),
                     hoveredCol = null,
                     validDropTargets = getValidDropTargets(state.activeRibbons, hint.fromRibbon, hint.fromIndex),
                 )
             }
         } else {
-            showToast(
-                if (state.extraBuffersRemaining > 0) "Try adding an extra White Buffer!" else "No valid move found",
-                isError = false,
+            showNotification(
+                text = if (state.extraBuffersRemaining > 0) "Try adding an extra White Buffer!" else "No valid move found",
+                tier = ToastTier.INVALID_MOVE,
+                icon = Icons.Rounded.WarningAmber,
+                durationMs = 1650L,
             )
         }
     }
@@ -729,7 +816,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (state.isLoading || state.showVictoryModal || isAnimating) return
         if (state.extraBuffersRemaining <= 0) {
             soundSynth.playInvalidDrop()
-            showToast("Extra buffer already used", isError = true)
+            showNotification("Extra buffer already used", ToastTier.INVALID_MOVE, Icons.Rounded.WarningAmber, durationMs = 1500L)
             return
         }
         soundSynth.playBooster()
@@ -758,7 +845,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 activeHint = null,
             )
         }
-        showToast("Extra white buffer hung!", isError = false)
+        showNotification("Extra Buffer Added!", ToastTier.SMOOTH_MOVE, Icons.Rounded.AutoAwesome, durationMs = 1150L)
     }
 
     fun onNextLevelFromVictory() {
@@ -766,6 +853,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         emitHaptic(GameHapticEvent.LightTap)
         _uiState.update { it.copy(activeTab = GameTab.LEVEL, showVictoryModal = false) }
         loadLevel(savedCampaignLevel, isDaily = false)
+    }
+
+    fun onReplayCurrentLevel() {
+        soundSynth.playBooster()
+        emitHaptic(GameHapticEvent.LightTap)
+        val s = _uiState.value
+        _uiState.update { it.copy(showVictoryModal = false) }
+        loadLevel(if (s.activeTab == GameTab.DAILY) 0 else s.levelNumber, isDaily = s.activeTab == GameTab.DAILY)
     }
 
     fun onOpenSettings() {
@@ -810,6 +905,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     coins = 100,
                     mosaicTilesUnlocked = 0,
                     lastSeenMosaicTiles = 0,
+                    prevMosaicTilesBeforeWin = 0,
                     levelsCompletedTotal = 0,
                     streak = 0,
                     bestStreak = 0,
@@ -818,7 +914,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     showSettingsModal = false,
                 )
             }
-            showToast("Progress reset", isError = false)
         }
     }
 
@@ -838,10 +933,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmRestart() {
         val state = _uiState.value
-        val hadStreak = state.streak > 0
         _uiState.update { it.copy(showRestartConfirm = false, streak = 0) }
         viewModelScope.launch { preferences.resetStreak() }
-        if (hadStreak) showToast("Restarted · Streak reset", isError = false)
         loadLevel(if (state.activeTab == GameTab.DAILY) 0 else state.levelNumber, state.activeTab == GameTab.DAILY)
     }
 
@@ -856,21 +949,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.vibrationEnabled) _haptics.tryEmit(event)
     }
 
-    private fun showCallout(text: String, isBloom: Boolean, durationMs: Long) {
-        calloutJob?.cancel()
-        _uiState.update { it.copy(calloutBannerText = text, isBloomBanner = isBloom) }
-        calloutJob = viewModelScope.launch {
-            delay(durationMs)
-            _uiState.update { if (it.calloutBannerText == text) it.copy(calloutBannerText = null) else it }
-        }
-    }
-
-    private fun showToast(message: String, isError: Boolean) {
+    private fun showNotification(
+        text: String,
+        tier: ToastTier,
+        icon: ImageVector?,
+        accentColor: Color? = null,
+        durationMs: Long = 1100L,
+    ) {
         toastJob?.cancel()
-        _uiState.update { it.copy(toastMessage = message, isErrorToast = isError) }
+        val id = toastSeq++
+        _uiState.update {
+            it.copy(activeToast = ToastState(id = id, text = text, tier = tier, icon = icon, accentColor = accentColor))
+        }
         toastJob = viewModelScope.launch {
-            delay(1800L)
-            _uiState.update { if (it.toastMessage == message) it.copy(toastMessage = null) else it }
+            delay(durationMs)
+            _uiState.update { if (it.activeToast?.id == id) it.copy(activeToast = null) else it }
         }
     }
 

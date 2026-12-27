@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -57,6 +55,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.game.model.AppScreen
 import com.example.game.model.GameTab
+import com.example.game.ui.components.BotanicalToastOverlay
 import com.example.game.ui.components.BottomBoosterBar
 import com.example.game.ui.components.ResetConfirmDialog
 import com.example.game.ui.components.SettingsModal
@@ -66,7 +65,6 @@ import com.example.ui.theme.CreamCanvas
 import com.example.ui.theme.DangerBg
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.ForestGreen
-import com.example.ui.theme.GoldFrameMid
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.WarmIvoryCard
 
@@ -76,7 +74,6 @@ fun SortStreakScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(viewModel) {
@@ -112,26 +109,7 @@ fun SortStreakScreen(
                 }
 
                 AppScreen.GAME -> {
-                    GamePlayContent(
-                        state = state,
-                        viewModel = viewModel,
-                        onShareResult = {
-                            val modeLabel = if (state.activeTab == GameTab.DAILY) "Daily" else "Level ${state.levelNumber}"
-                            val shareText = context.getString(
-                                R.string.share_result_text,
-                                state.totalTargetPots,
-                                modeLabel,
-                                state.moves,
-                                "${state.elapsedSeconds}s",
-                                state.streak,
-                            )
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                putExtra(Intent.EXTRA_TEXT, shareText)
-                                type = "text/plain"
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, null))
-                        },
-                    )
+                    GamePlayContent(state = state, viewModel = viewModel)
                 }
             }
         }
@@ -160,7 +138,6 @@ fun SortStreakScreen(
 private fun GamePlayContent(
     state: GameUiState,
     viewModel: GameViewModel,
-    onShareResult: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -201,116 +178,55 @@ private fun GamePlayContent(
                 onRestart = viewModel::onRestartClicked,
             )
 
-            // Non-blocking floating overlay slot ABOVE the wooden shelf for callouts & error toasts!
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Contextual Daily/Lock badge (only when no toast/callout is active)
-                val hasLocks = state.activeRibbons.any { r -> r.flowers.any { it.isLocked } }
-                if (state.calloutBannerText == null && state.toastMessage == null && (state.activeTab == GameTab.DAILY || hasLocks)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (state.activeTab == GameTab.DAILY) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = WarmIvoryCard.copy(alpha = 0.88f),
-                                border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f)),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+            // STRICT FIXED-HEIGHT (56.dp) OVERLAY ZONE: Zero vertical shift ever on wooden shelf!
+            val hasLocks = state.activeRibbons.any { r -> r.flowers.any { it.isLocked } }
+            BotanicalToastOverlay(
+                toast = state.activeToast,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                idleContent = {
+                    if (state.activeTab == GameTab.DAILY || hasLocks) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.activeTab == GameTab.DAILY) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = WarmIvoryCard.copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f)),
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, null, tint = ForestGreen, modifier = Modifier.size(13.dp))
-                                    Text(stringResource(R.string.daily_banner_note), style = MaterialTheme.typography.labelSmall, color = ForestGreen)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.AutoAwesome, null, tint = ForestGreen, modifier = Modifier.size(13.dp))
+                                        Text(stringResource(R.string.daily_banner_note), style = MaterialTheme.typography.labelSmall, color = ForestGreen)
+                                    }
+                                }
+                            }
+                            if (hasLocks) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFFFFF8E1),
+                                    border = BorderStroke(1.dp, Color(0xFFE9C46A)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, null, tint = Color(0xFF9C6605), modifier = Modifier.size(12.dp))
+                                        Text(stringResource(R.string.err_locked_vine), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A5904))
+                                    }
                                 }
                             }
                         }
-                        if (hasLocks) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFFFFF8E1),
-                                border = BorderStroke(1.dp, Color(0xFFE9C46A)),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Lock, null, tint = Color(0xFF9C6605), modifier = Modifier.size(12.dp))
-                                    Text(stringResource(R.string.err_locked_vine), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A5904))
-                                }
-                            }
-                        }
                     }
-                }
+                },
+            )
 
-                // Bouncy Callout Banner ("Perfect Match", "Nice Link", "Full Bloom", "Nice!", "Great!", "Amazing!")
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = state.calloutBannerText != null && !state.showVictoryModal,
-                    enter = fadeIn() + scaleIn(initialScale = 0.72f),
-                    exit = fadeOut(),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (state.isBloomBanner) Color(0xFFFFF7D4) else Color(0xFFE7F6EC),
-                        border = BorderStroke(1.8.dp, if (state.isBloomBanner) GoldFrameMid else ForestGreen.copy(alpha = 0.55f)),
-                        shadowElevation = 6.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.LocalFlorist, null, tint = ForestGreen, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = state.calloutBannerText.orEmpty(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = ForestGreen,
-                            )
-                        }
-                    }
-                }
-
-                // Invalid-Move / Info Floral Toast positioned CLEANLY ABOVE the wooden shelf!
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = state.toastMessage != null && state.calloutBannerText == null && !state.showVictoryModal,
-                    enter = fadeIn() + slideInVertically { -it / 2 },
-                    exit = fadeOut() + slideOutVertically { -it / 2 },
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (state.isErrorToast) Color(0xFF8E2B25) else InkDark.copy(alpha = 0.90f),
-                        border = BorderStroke(1.dp, if (state.isErrorToast) Color(0xFFFFB5AE) else Color(0x40FFFFFF)),
-                        shadowElevation = 6.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFlorist,
-                                contentDescription = null,
-                                tint = if (state.isErrorToast) Color(0xFFFFD6D1) else Color(0xFF9DF0B8),
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = state.toastMessage.orEmpty(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Main Interactive Drag-and-Drop Ribbon Board
+            // Main Interactive Drag-and-Drop Ribbon Board (NEVER shifts vertically!)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -332,7 +248,7 @@ private fun GamePlayContent(
                     )
                 }
 
-                // Deadlock Banner (bottom edge)
+                // Deadlock Banner
                 androidx.compose.animation.AnimatedVisibility(
                     visible = state.isStuck && !state.showVictoryModal,
                     enter = fadeIn() + slideInVertically { it / 2 },
@@ -371,16 +287,18 @@ private fun GamePlayContent(
 
         if (state.showVictoryModal) {
             VictoryModal(
+                headline = state.victoryHeadline,
+                starsEarned = state.victoryStars,
                 bloomedPots = state.completedShelfPots,
                 elapsedSeconds = state.elapsedSeconds,
                 steps = state.moves,
                 streak = state.streak,
                 earnedCoins = state.lastEarnedCoins,
-                chestProgress = state.chestProgressOutOf10,
-                chestUnlocked = state.lastChestUnlocked,
+                prevMosaicTiles = state.prevMosaicTilesBeforeWin,
+                newMosaicTiles = state.mosaicTilesUnlocked,
                 onNextLevel = viewModel::onNextLevelFromVictory,
                 onHomeClick = viewModel::returnToHome,
-                onShareResult = onShareResult,
+                onReplayClick = viewModel::onReplayCurrentLevel,
             )
         }
 
