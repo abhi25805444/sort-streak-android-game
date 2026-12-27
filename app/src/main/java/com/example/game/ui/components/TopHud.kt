@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.model.FlowerColor
 import com.example.game.model.GameTab
+import com.example.game.ui.canvas.drawGreyPotSilhouette
 import com.example.game.ui.canvas.drawMiniShelfPot
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenSoft
@@ -72,9 +72,9 @@ fun TopHud(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Row 1: Home Back, Level Pill, Coins, Sound, Restart
         Row(
@@ -89,16 +89,8 @@ fun TopHud(
                     border = BorderStroke(1.dp, SubtleOutline),
                     shadowElevation = 2.dp,
                 ) {
-                    IconButton(
-                        onClick = onBackHome,
-                        modifier = Modifier.testTag("game_home_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_home),
-                            tint = ForestGreen,
-                            modifier = Modifier.size(21.dp),
-                        )
+                    IconButton(onClick = onBackHome, modifier = Modifier.testTag("game_home_button")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.cd_home), tint = ForestGreen, modifier = Modifier.size(21.dp))
                     }
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -108,11 +100,7 @@ fun TopHud(
                     border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.3f)),
                 ) {
                     Text(
-                        text = if (activeTab == GameTab.DAILY) {
-                            stringResource(R.string.daily_label)
-                        } else {
-                            stringResource(R.string.level_label, levelNumber)
-                        },
+                        text = if (activeTab == GameTab.DAILY) stringResource(R.string.daily_label) else stringResource(R.string.level_label, levelNumber),
                         style = MaterialTheme.typography.labelLarge,
                         color = ForestGreen,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -121,7 +109,6 @@ fun TopHud(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Coins badge
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = WarmIvoryCard.copy(alpha = 0.94f),
@@ -133,11 +120,7 @@ fun TopHud(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Icon(Icons.Rounded.MonetizationOn, stringResource(R.string.cd_coins), tint = GoldStar, modifier = Modifier.size(15.dp))
-                        Text(
-                            text = coins.toString(),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = GoldStarDeep,
-                        )
+                        Text(coins.toString(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = GoldStarDeep)
                     }
                 }
                 Spacer(modifier = Modifier.width(5.dp))
@@ -164,31 +147,26 @@ fun TopHud(
                     shadowElevation = 2.dp,
                 ) {
                     IconButton(onClick = onRestart, modifier = Modifier.testTag("restart_level_button")) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.cd_restart_level),
-                            tint = InkDark,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Icon(Icons.Rounded.Refresh, stringResource(R.string.cd_restart_level), tint = InkDark, modifier = Modifier.size(20.dp))
                     }
                 }
             }
         }
 
-        // Row 2: Top Progress Shelf displaying bloomed pots (e.g. 0/8 -> 1/8 ... 8/8) + Timer & Steps
+        // Row 2: Top Progress Shelf with miniature grey pot silhouettes replaced by bloomed colored pots
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Top bloomed-pot wooden shelf
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = WarmIvoryCard.copy(alpha = 0.92f),
+                color = WarmIvoryCard.copy(alpha = 0.94f),
                 border = BorderStroke(1.dp, SubtleOutline),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(44.dp)
                     .testTag("top_progress_shelf"),
             ) {
                 Row(
@@ -199,15 +177,15 @@ fun TopHud(
                     Canvas(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp),
+                            .height(38.dp),
                     ) {
                         val slots = totalTargetPots.coerceAtLeast(1)
                         val step = size.width / slots
-                        val potW = minOf(step * 0.72f, 24f)
+                        val potW = minOf(step * 0.72f, 25f)
                         val potH = potW * 0.76f
                         val shelfY = size.height - 6f
 
-                        // Tiny wooden shelf ledge
+                        // Tiny oak ledge beneath the progress pots
                         drawRoundRect(
                             color = WoodMid.copy(alpha = 0.55f),
                             topLeft = Offset(0f, shelfY),
@@ -220,17 +198,11 @@ fun TopHud(
                             if (i < completedShelfPots.size) {
                                 drawMiniShelfPot(cx, shelfY, potW, potH, completedShelfPots[i])
                             } else {
-                                // Empty placeholder pot silhouette
-                                drawRoundRect(
-                                    color = Color(0x285D6E62),
-                                    topLeft = Offset(cx - potW * 0.36f, shelfY - potH * 0.85f),
-                                    size = Size(potW * 0.72f, potH * 0.82f),
-                                    cornerRadius = CornerRadius(4f, 4f),
-                                )
+                                drawGreyPotSilhouette(cx, shelfY, potW, potH)
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.pots_progress_format, completedShelfPots.size, totalTargetPots),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -239,32 +211,20 @@ fun TopHud(
                 }
             }
 
-            // Timer + Steps compact pill
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = ParchmentChip.copy(alpha = 0.96f),
                 border = BorderStroke(1.dp, SubtleOutline),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(Icons.Rounded.Timer, null, tint = InkMuted, modifier = Modifier.size(14.dp))
-                    Text(
-                        text = timeText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = InkDark,
-                    )
-                    Text(
-                        text = "·",
-                        color = InkMuted,
-                    )
-                    Text(
-                        text = "$moves",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ForestGreen,
-                    )
+                    Text(timeText, style = MaterialTheme.typography.labelMedium, color = InkDark)
+                    Text("·", color = InkMuted)
+                    Text("$moves", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = ForestGreen)
                 }
             }
         }
@@ -273,7 +233,5 @@ fun TopHud(
 
 fun formatTimer(seconds: Int): String {
     val s = seconds.coerceAtLeast(0)
-    val mins = s / 60
-    val rem = s % 60
-    return "%02d:%02d".format(mins, rem)
+    return "%02d:%02d".format(s / 60, s % 60)
 }

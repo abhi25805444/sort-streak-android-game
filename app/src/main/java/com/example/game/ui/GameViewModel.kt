@@ -1,26 +1,23 @@
 package com.example.game.ui
 
 import android.app.Application
+import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.SoundSynth
 import com.example.game.data.GamePreferences
 import com.example.game.generator.LevelGenerator
 import com.example.game.model.AppScreen
-import com.example.game.model.CHEST_BONUS_COINS
 import com.example.game.model.CHEST_INTERVAL_LEVELS
 import com.example.game.model.DropValidationResult
-import com.example.game.model.Flower
 import com.example.game.model.FlowerColor
 import com.example.game.model.GameBoardSnapshot
 import com.example.game.model.GameTab
 import com.example.game.model.HintSubChainMove
 import com.example.game.model.MAX_EXTRA_BUFFERS
 import com.example.game.model.MAX_UNDOS_PER_LEVEL
-import com.example.game.model.MOSAIC_TILE_COUNT
 import com.example.game.model.PotKind
 import com.example.game.model.PuzzleLevel
-import com.example.game.model.RIBBON_CAPACITY
 import com.example.game.model.RibbonSlot
 import com.example.game.model.canPickupSubChain
 import com.example.game.model.fullBloomBannerText
@@ -41,9 +38,32 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class SubChainSelection(
-    val ribbonIndex: Int,
+enum class MoveMode {
+    SELECTED,
+    DRAGGING,
+}
+
+/**
+ * Single Source of Truth for active pointer/selection interaction.
+ * NEVER stores a copy of the flower list — the lifted sub-chain is always derived
+ * live from activeRibbons[sourceCol].flowers.slice(startIndex until size).
+ */
+data class ActiveMove(
+    val sourceCol: Int,
     val startIndex: Int,
+    val mode: MoveMode,
+    val pointerId: Long? = null,
+    val startOffset: Offset = Offset.Zero,
+    val currentOffset: Offset = Offset.Zero,
+    val grabOffset: Offset = Offset.Zero,
+)
+
+data class LandingJuiceAnim(
+    val id: Long,
+    val targetCol: Int,
+    val landedStartIndex: Int,
+    val landedCount: Int,
+    val color: FlowerColor,
 )
 
 data class FullBloomAnim(
@@ -79,7 +99,8 @@ data class GameUiState(
     val queuedPots: List<RibbonSlot> = emptyList(),
     val completedShelfPots: List<FlowerColor> = emptyList(),
     val totalTargetPots: Int = 3,
-    val selection: SubChainSelection? = null,
+    val activeMove: ActiveMove? = null,
+    val hoveredCol: Int? = null,
     val validDropTargets: Set<Int> = emptySet(),
     val moves: Int = 0,
     val elapsedSeconds: Int = 0,
@@ -107,7 +128,9 @@ data class GameUiState(
     val lastChestProgress: Int = 0,
     val toastMessage: String? = null,
     val isErrorToast: Boolean = false,
-    val bloomBannerText: String? = null,
+    val calloutBannerText: String? = null,
+    val isBloomBanner: Boolean = false,
+    val landingJuice: LandingJuiceAnim? = null,
     val fullBloomAnim: FullBloomAnim? = null,
     val revealBursts: List<RevealBurstAnim> = emptyList(),
     val lockBreakAnims: List<LockBreakAnim> = emptyList(),
@@ -141,6 +164,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val history = ArrayDeque<GameBoardSnapshot>()
     private var timerJob: Job? = null
+    private var calloutJob: Job? = null
+    private var toastJob: Job? = null
     private var animSeq = 1L
     private var extraSlotId = 990000L
     private var isAnimating = false
@@ -192,7 +217,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 currentScreen = AppScreen.HOME,
                 showVictoryModal = false,
                 showRestartConfirm = false,
-                selection = null,
+                activeMove = null,
+                hoveredCol = null,
                 validDropTargets = emptySet(),
             )
         }
@@ -201,20 +227,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onMosaicUnlockAnimationFinished(unlockedCount: Int) {
         soundSynth.playTileUnlock()
         _uiState.update { it.copy(lastSeenMosaicTiles = unlockedCount) }
-        viewModelScope.launch {
-            preferences.markMosaicTilesSeen(unlockedCount)
-        }
-    }
-
-    fun selectGameTab(tab: GameTab) {
-        if (_uiState.value.activeTab == tab || isAnimating) return
-        soundSynth.playBooster()
-        emitHaptic(GameHapticEvent.LightTap)
-        if (tab == GameTab.DAILY) {
-            loadLevel(0, isDaily = true)
-        } else {
-            loadLevel(savedCampaignLevel, isDaily = false)
-        }
+        viewModelScope.launch { preferences.markMosaicTilesSeen(unlockedCount) }
     }
 
     fun loadLevel(levelNumber: Int, isDaily: Boolean) {
@@ -227,9 +240,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 isLoading = true,
                 showVictoryModal = false,
                 showRestartConfirm = false,
-                bloomBannerText = null,
+                calloutBannerText = null,
+                toastMessage = null,
+                landingJuice = null,
                 fullBloomAnim = null,
-                selection = null,
+                activeMove = null,
+                hoveredCol = null,
                 validDropTargets = emptySet(),
                 activeHint = null,
             )
@@ -292,109 +308,153 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         timerJob = null
     }
 
-    /**
-     * Begins dragging or selecting the tail sub-chain starting at [startIndex] on [ribbonIndex].
-     */
-    fun onStartPickup(ribbonIndex: Int, startIndex: Int): Boolean {
+    // -------------------------------------------------------------------------
+    // UNIFIED ActiveMove TOUCH & DRAG STATE MACHINE
+    // -------------------------------------------------------------------------
+
+    fun canStartMoveFrom(col: Int, startIndex: Int): Boolean {
         val state = _uiState.value
         if (state.isLoading || state.showVictoryModal || isAnimating) return false
-        if (ribbonIndex !in state.activeRibbons.indices) return false
-        val ribbon = state.activeRibbons[ribbonIndex]
+        if (col !in state.activeRibbons.indices) return false
+        val ribbon = state.activeRibbons[col]
         if (startIndex !in ribbon.flowers.indices) return false
-
         if (!canPickupSubChain(ribbon, startIndex)) {
-            triggerLockedFeedback(ribbonIndex)
+            triggerLockedFeedback(col)
             return false
-        }
-
-        val valid = getValidDropTargets(state.activeRibbons, ribbonIndex, startIndex)
-        soundSynth.playPickup()
-        emitHaptic(GameHapticEvent.LightTap)
-        _uiState.update {
-            it.copy(
-                selection = SubChainSelection(ribbonIndex, startIndex),
-                validDropTargets = valid,
-            )
         }
         return true
     }
 
-    fun onCancelSelection() {
-        _uiState.update { it.copy(selection = null, validDropTargets = emptySet()) }
+    fun startDragging(
+        sourceCol: Int,
+        startIndex: Int,
+        pointerId: Long,
+        startOffset: Offset,
+        currentOffset: Offset,
+        grabOffset: Offset,
+        hoveredCol: Int?,
+    ) {
+        val state = _uiState.value
+        if (!canStartMoveFrom(sourceCol, startIndex)) return
+        val valid = getValidDropTargets(state.activeRibbons, sourceCol, startIndex)
+        soundSynth.playPickup()
+        emitHaptic(GameHapticEvent.LightTap)
+        _uiState.update {
+            it.copy(
+                activeMove = ActiveMove(
+                    sourceCol = sourceCol,
+                    startIndex = startIndex,
+                    mode = MoveMode.DRAGGING,
+                    pointerId = pointerId,
+                    startOffset = startOffset,
+                    currentOffset = currentOffset,
+                    grabOffset = grabOffset,
+                ),
+                hoveredCol = hoveredCol?.takeIf { c -> c != sourceCol },
+                validDropTargets = valid,
+            )
+        }
     }
 
-    /**
-     * Handles tap-based click-to-select / click-to-drop fallback cleanly.
-     */
-    fun onTapFlowerOrRibbon(ribbonIndex: Int, flowerIndex: Int?) {
+    fun updateDrag(currentOffset: Offset, hoveredCol: Int?) {
+        _uiState.update { s ->
+            val cur = s.activeMove ?: return@update s
+            if (cur.mode != MoveMode.DRAGGING) return@update s
+            s.copy(
+                activeMove = cur.copy(currentOffset = currentOffset),
+                hoveredCol = hoveredCol?.takeIf { c -> c != cur.sourceCol },
+            )
+        }
+    }
+
+    fun finishDrag(targetCol: Int?) {
+        val state = _uiState.value
+        val cur = state.activeMove
+        if (cur == null || cur.mode != MoveMode.DRAGGING) {
+            clearActiveMove()
+            return
+        }
+        if (targetCol == null || targetCol == cur.sourceCol) {
+            clearActiveMove()
+            return
+        }
+        attemptDrop(cur.sourceCol, cur.startIndex, targetCol)
+    }
+
+    fun onTapSelectFlower(col: Int, startIndex: Int) {
         val state = _uiState.value
         if (state.isLoading || state.showVictoryModal || isAnimating) return
-        if (ribbonIndex !in state.activeRibbons.indices) return
+        val cur = state.activeMove
+        if (cur != null && cur.mode == MoveMode.SELECTED && cur.sourceCol == col && cur.startIndex == startIndex) {
+            clearActiveMove()
+            return
+        }
+        if (!canStartMoveFrom(col, startIndex)) return
+        val valid = getValidDropTargets(state.activeRibbons, col, startIndex)
+        soundSynth.playPickup()
+        emitHaptic(GameHapticEvent.LightTap)
+        _uiState.update {
+            it.copy(
+                activeMove = ActiveMove(
+                    sourceCol = col,
+                    startIndex = startIndex,
+                    mode = MoveMode.SELECTED,
+                ),
+                hoveredCol = null,
+                validDropTargets = valid,
+            )
+        }
+    }
 
-        val currentSel = state.selection
-        if (currentSel == null) {
-            if (flowerIndex != null) {
-                onStartPickup(ribbonIndex, flowerIndex)
-            }
+    fun clearActiveMove() {
+        _uiState.update {
+            it.copy(activeMove = null, hoveredCol = null, validDropTargets = emptySet())
+        }
+    }
+
+    fun attemptDrop(fromCol: Int, startIndex: Int, toCol: Int) {
+        val state = _uiState.value
+        if (state.isLoading || state.showVictoryModal || isAnimating) {
+            clearActiveMove()
             return
         }
 
-        // Tapping the same ribbon again deselects cleanly (or re-selects a different flower index on same ribbon)
-        if (currentSel.ribbonIndex == ribbonIndex) {
-            if (flowerIndex != null && flowerIndex != currentSel.startIndex) {
-                onStartPickup(ribbonIndex, flowerIndex)
-            } else {
-                onCancelSelection()
-            }
-            return
-        }
-
-        // Otherwise attempt to drop selected sub-chain onto tapped ribbon
-        attemptDrop(currentSel.ribbonIndex, currentSel.startIndex, ribbonIndex)
-    }
-
-    /**
-     * Validates and executes dropping tail sub-chain from ([fromRibbon], [startIndex]) onto [toRibbon].
-     */
-    fun attemptDrop(fromRibbon: Int, startIndex: Int, toRibbon: Int) {
-        val state = _uiState.value
-        if (state.isLoading || state.showVictoryModal || isAnimating) return
-
-        when (val check = validateSubChainDrop(state.activeRibbons, fromRibbon, startIndex, toRibbon)) {
-            DropValidationResult.SAME_RIBBON -> {
-                onCancelSelection()
-            }
+        when (validateSubChainDrop(state.activeRibbons, fromCol, startIndex, toCol)) {
+            DropValidationResult.SAME_RIBBON -> clearActiveMove()
             DropValidationResult.LOCKED -> {
-                onCancelSelection()
-                triggerLockedFeedback(fromRibbon)
+                clearActiveMove()
+                triggerLockedFeedback(fromCol)
             }
             DropValidationResult.COLOR_MISMATCH -> {
                 soundSynth.playInvalidDrop()
                 emitHaptic(GameHapticEvent.ErrorBuzz)
                 showToast("Connect same color.", isError = true)
-                onCancelSelection()
+                clearActiveMove()
             }
             DropValidationResult.CAPACITY_EXCEEDED -> {
                 soundSynth.playInvalidDrop()
                 emitHaptic(GameHapticEvent.ErrorBuzz)
                 showToast("Not enough space.", isError = true)
-                onCancelSelection()
+                clearActiveMove()
             }
             DropValidationResult.VALID -> {
-                executeValidSubChainMove(fromRibbon, startIndex, toRibbon)
+                executeValidSubChainMove(fromCol, startIndex, toCol)
             }
         }
     }
 
-    private fun executeValidSubChainMove(fromRibbon: Int, startIndex: Int, toRibbon: Int) {
+    private fun executeValidSubChainMove(fromCol: Int, startIndex: Int, toCol: Int) {
         val state = _uiState.value
-        val src = state.activeRibbons[fromRibbon]
-        val dst = state.activeRibbons[toRibbon]
+        val src = state.activeRibbons[fromCol]
+        val dst = state.activeRibbons[toCol]
         val movingChain = src.flowers.subList(startIndex, src.flowers.size)
         val remainingSrc = src.flowers.subList(0, startIndex)
-        val updatedDstFlowers = dst.flowers + movingChain
+        val landedStartIdx = dst.flowers.size
+        val headColor = movingChain.first().color
+        val dstWasEmpty = dst.isEmpty
+        val linkedSameColor = !dstWasEmpty && dst.flowers.last().color == headColor
+        val matchesOwnEmptyTarget = dstWasEmpty && dst.kind == PotKind.COLORED_TARGET && dst.targetColor == headColor
 
-        // Save snapshot for Undo
         history.addLast(
             GameBoardSnapshot(
                 activeRibbons = state.activeRibbons,
@@ -406,14 +466,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         )
 
-        // Check if dropping linked onto a matching color -> play ascending marimba note!
-        val linkedSameColor = dst.flowers.isNotEmpty() && dst.flowers.last().color == movingChain.first().color
         if (linkedSameColor) {
             marimbaChainStep = (marimbaChainStep + 1).coerceAtMost(7)
             soundSynth.playLinkDrop(marimbaChainStep)
         } else {
-            marimbaChainStep = 0
-            soundSynth.playLinkDrop(0)
+            marimbaChainStep = if (matchesOwnEmptyTarget) 2 else 0
+            soundSynth.playLinkDrop(marimbaChainStep)
         }
         emitHaptic(GameHapticEvent.LightTap)
 
@@ -421,32 +479,52 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var revealedAnim: RevealBurstAnim? = null
         val finalSrcFlowers = if (remainingSrc.isNotEmpty() && remainingSrc.last().isMystery) {
             val exposed = remainingSrc.last().copy(isMystery = false)
-            revealedAnim = RevealBurstAnim(
-                id = animSeq++,
-                ribbonIndex = fromRibbon,
-                slotIndex = remainingSrc.lastIndex,
-                color = exposed.color,
-            )
+            revealedAnim = RevealBurstAnim(animSeq++, fromCol, remainingSrc.lastIndex, exposed.color)
             soundSynth.playReveal()
             remainingSrc.dropLast(1) + exposed
         } else {
             remainingSrc
         }
 
-        newRibbons[fromRibbon] = src.copy(flowers = finalSrcFlowers)
-        newRibbons[toRibbon] = dst.copy(flowers = updatedDstFlowers)
+        newRibbons[fromCol] = src.copy(flowers = finalSrcFlowers)
+        newRibbons[toCol] = dst.copy(flowers = dst.flowers + movingChain)
+
+        val juiceId = animSeq++
+        val juice = LandingJuiceAnim(
+            id = juiceId,
+            targetCol = toCol,
+            landedStartIndex = landedStartIdx,
+            landedCount = movingChain.size,
+            color = headColor,
+        )
 
         _uiState.update { s ->
             s.copy(
                 activeRibbons = newRibbons,
                 moves = s.moves + 1,
-                selection = null,
+                activeMove = null,
+                hoveredCol = null,
                 validDropTargets = emptySet(),
                 activeHint = null,
                 isStuck = false,
                 canUndo = history.isNotEmpty() && s.undosRemaining > 0,
+                landingJuice = juice,
                 revealBursts = if (revealedAnim != null) s.revealBursts + revealedAnim else s.revealBursts,
             )
+        }
+
+        // Brief bouncy callouts above shelf
+        val readyIdx = newRibbons.indexOfFirst { it.isFullBloom() }
+        if (readyIdx < 0) {
+            when {
+                matchesOwnEmptyTarget -> showCallout("Perfect Match", isBloom = false, durationMs = 1050L)
+                linkedSameColor -> showCallout("Nice Link", isBloom = false, durationMs = 950L)
+            }
+        }
+
+        viewModelScope.launch {
+            delay(540L)
+            _uiState.update { if (it.landingJuice?.id == juiceId) it.copy(landingJuice = null) else it }
         }
 
         if (revealedAnim != null) {
@@ -457,12 +535,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Check for Full Bloom (ONLY Colored Target Pots clear when holding 6 matching flowers!)
-        val readyIdx = newRibbons.indexOfFirst { it.isFullBloom() }
         if (readyIdx >= 0) {
-            viewModelScope.launch {
-                triggerFullBloomSequence(readyIdx)
-            }
+            viewModelScope.launch { triggerFullBloomSequence(readyIdx) }
         } else {
             checkDeadlock()
         }
@@ -482,26 +556,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         soundSynth.playFullBloom(nextCombo)
         emitHaptic(GameHapticEvent.FullBloom)
+        showCallout(banner, isBloom = true, durationMs = 1300L)
 
-        val animId = animSeq++
         _uiState.update {
             it.copy(
                 bloomComboCount = nextCombo,
-                bloomBannerText = banner,
-                fullBloomAnim = FullBloomAnim(
-                    id = animId,
-                    ribbonIndex = ribbonIndex,
-                    color = bloomColor,
-                    bannerText = banner,
-                    hasIncomingQueue = hasQueue,
-                ),
+                fullBloomAnim = FullBloomAnim(animSeq++, ribbonIndex, bloomColor, banner, hasQueue),
             )
         }
 
-        // Let flowers burst upward into pot and fly pot toward top progress shelf
         delay(680L)
 
-        // Unlock any vine-locked flowers belonging to this Key Pot
         val unlockTargets = mutableListOf<LockBreakAnim>()
         val unlockedActive = _uiState.value.activeRibbons.mapIndexed { rIdx, slot ->
             val newFlowers = slot.flowers.mapIndexed { sIdx, fl ->
@@ -513,28 +578,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             slot.copy(flowers = newFlowers)
         }
 
-        // Remove completed pot from wooden shelf; slide pots to its right leftward; slide next queued pot in from right!
         val nextActive = unlockedActive.toMutableList()
         val nextQueue = _uiState.value.queuedPots.toMutableList()
         nextActive.removeAt(ribbonIndex)
 
         var incomingIdx: Int? = null
         if (nextQueue.isNotEmpty()) {
-            val nextPot = nextQueue.removeAt(0)
-            nextActive.add(nextPot)
+            nextActive.add(nextQueue.removeAt(0))
             incomingIdx = nextActive.lastIndex
         }
 
         val updatedCompleted = _uiState.value.completedShelfPots + bloomColor
-        val slideId = animSeq++
-
         _uiState.update {
             it.copy(
                 activeRibbons = nextActive,
                 queuedPots = nextQueue,
                 completedShelfPots = updatedCompleted,
                 fullBloomAnim = null,
-                slideShiftTrigger = slideId,
+                slideShiftTrigger = animSeq++,
                 shiftedFromIndex = ribbonIndex,
                 incomingPotIndex = incomingIdx,
                 lockBreakAnims = it.lockBreakAnims + unlockTargets,
@@ -551,38 +612,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        if (incomingIdx != null) {
-            showToast("Next pot sliding in!", isError = false)
-        }
-
         delay(420L)
-        _uiState.update {
-            it.copy(
-                shiftedFromIndex = null,
-                incomingPotIndex = null,
-            )
-        }
+        _uiState.update { it.copy(shiftedFromIndex = null, incomingPotIndex = null) }
 
-        // Clear escalating banner shortly after animation
-        viewModelScope.launch {
-            delay(520L)
-            _uiState.update { if (it.bloomBannerText == banner) it.copy(bloomBannerText = null) else it }
-        }
-
-        // Win check: ALL target pots for the level (N/N) are bloomed and placed on top shelf!
         if (updatedCompleted.size >= _uiState.value.totalTargetPots) {
             triggerVictory()
             isAnimating = false
             return
         }
 
-        // Chain bloom check in case unlocking triggered another ready target pot
         val chainIdx = _uiState.value.activeRibbons.indexOfFirst { it.isFullBloom() }
         if (chainIdx >= 0) {
             triggerFullBloomSequence(chainIdx)
             return
         }
-
         checkDeadlock()
         isAnimating = false
     }
@@ -591,14 +634,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         stopTimer()
         val s = _uiState.value
         val isDaily = s.activeTab == GameTab.DAILY
-        val reward = preferences.recordLevelWin(
-            levelNumber = s.levelNumber,
-            isDaily = isDaily,
-            dailyDateKey = s.currentLevel?.dailyDateKey,
-        )
-        if (!isDaily) {
-            savedCampaignLevel = s.levelNumber + 1
-        }
+        val reward = preferences.recordLevelWin(s.levelNumber, isDaily, s.currentLevel?.dailyDateKey)
+        if (!isDaily) savedCampaignLevel = s.levelNumber + 1
         soundSynth.playVictoryFanfare()
         emitHaptic(GameHapticEvent.Victory)
         delay(220L)
@@ -618,14 +655,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun triggerLockedFeedback(ribbonIndex: Int) {
+    private fun triggerLockedFeedback(col: Int) {
         soundSynth.playInvalidDrop()
         emitHaptic(GameHapticEvent.ErrorBuzz)
         showToast("Bloom the glowing Key Pot to unlock.", isError = true)
-        _uiState.update { it.copy(lockedShakeRibbonIndex = ribbonIndex) }
+        _uiState.update { it.copy(lockedShakeRibbonIndex = col) }
         viewModelScope.launch {
             delay(360L)
-            _uiState.update { if (it.lockedShakeRibbonIndex == ribbonIndex) it.copy(lockedShakeRibbonIndex = null) else it }
+            _uiState.update { if (it.lockedShakeRibbonIndex == col) it.copy(lockedShakeRibbonIndex = null) else it }
         }
     }
 
@@ -639,7 +676,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     activeHint = hint,
-                    selection = SubChainSelection(hint.fromRibbon, hint.fromIndex),
+                    activeMove = ActiveMove(
+                        sourceCol = hint.fromRibbon,
+                        startIndex = hint.fromIndex,
+                        mode = MoveMode.SELECTED,
+                    ),
+                    hoveredCol = null,
                     validDropTargets = getValidDropTargets(state.activeRibbons, hint.fromRibbon, hint.fromIndex),
                 )
             }
@@ -673,7 +715,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 extraBuffersRemaining = if (snap.extraBufferAdded) 0 else MAX_EXTRA_BUFFERS,
                 undosRemaining = nextUndos,
                 canUndo = history.isNotEmpty() && nextUndos > 0,
-                selection = null,
+                activeMove = null,
+                hoveredCol = null,
                 validDropTargets = emptySet(),
                 activeHint = null,
                 isStuck = false,
@@ -701,20 +744,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 bloomComboCount = state.bloomComboCount,
             )
         )
-        val extraBuffer = RibbonSlot(
-            id = extraSlotId++,
-            kind = PotKind.WHITE_BUFFER,
-            targetColor = null,
-            flowers = emptyList(),
-        )
+        val extra = RibbonSlot(extraSlotId++, PotKind.WHITE_BUFFER, null, emptyList())
         _uiState.update {
             it.copy(
-                activeRibbons = it.activeRibbons + extraBuffer,
+                activeRibbons = it.activeRibbons + extra,
                 extraBufferAdded = true,
                 extraBuffersRemaining = 0,
                 canUndo = it.undosRemaining > 0,
                 isStuck = false,
-                selection = null,
+                activeMove = null,
+                hoveredCol = null,
                 validDropTargets = emptySet(),
                 activeHint = null,
             )
@@ -725,14 +764,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onNextLevelFromVictory() {
         soundSynth.playBooster()
         emitHaptic(GameHapticEvent.LightTap)
-        val state = _uiState.value
-        if (state.activeTab == GameTab.DAILY) {
-            _uiState.update { it.copy(activeTab = GameTab.LEVEL, showVictoryModal = false) }
-            loadLevel(savedCampaignLevel, isDaily = false)
-        } else {
-            _uiState.update { it.copy(showVictoryModal = false) }
-            loadLevel(savedCampaignLevel, isDaily = false)
-        }
+        _uiState.update { it.copy(activeTab = GameTab.LEVEL, showVictoryModal = false) }
+        loadLevel(savedCampaignLevel, isDaily = false)
     }
 
     fun onOpenSettings() {
@@ -820,15 +853,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun emitHaptic(event: GameHapticEvent) {
-        if (_uiState.value.vibrationEnabled) {
-            _haptics.tryEmit(event)
+        if (_uiState.value.vibrationEnabled) _haptics.tryEmit(event)
+    }
+
+    private fun showCallout(text: String, isBloom: Boolean, durationMs: Long) {
+        calloutJob?.cancel()
+        _uiState.update { it.copy(calloutBannerText = text, isBloomBanner = isBloom) }
+        calloutJob = viewModelScope.launch {
+            delay(durationMs)
+            _uiState.update { if (it.calloutBannerText == text) it.copy(calloutBannerText = null) else it }
         }
     }
 
     private fun showToast(message: String, isError: Boolean) {
+        toastJob?.cancel()
         _uiState.update { it.copy(toastMessage = message, isErrorToast = isError) }
-        viewModelScope.launch {
-            delay(2000L)
+        toastJob = viewModelScope.launch {
+            delay(1800L)
             _uiState.update { if (it.toastMessage == message) it.copy(toastMessage = null) else it }
         }
     }

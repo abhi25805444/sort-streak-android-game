@@ -79,7 +79,6 @@ fun SortStreakScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
-    // Tactile haptic feedback aligned with sound synthesis
     LaunchedEffect(viewModel) {
         viewModel.haptics.collect { event ->
             when (event) {
@@ -91,7 +90,6 @@ fun SortStreakScreen(
         }
     }
 
-    // System back returns smoothly from Game to Home Screen ("Scene 1")
     BackHandler(enabled = state.currentScreen == AppScreen.GAME) {
         viewModel.returnToHome()
     }
@@ -118,11 +116,7 @@ fun SortStreakScreen(
                         state = state,
                         viewModel = viewModel,
                         onShareResult = {
-                            val modeLabel = if (state.activeTab == GameTab.DAILY) {
-                                "Daily"
-                            } else {
-                                "Level ${state.levelNumber}"
-                            }
+                            val modeLabel = if (state.activeTab == GameTab.DAILY) "Daily" else "Level ${state.levelNumber}"
                             val shareText = context.getString(
                                 R.string.share_result_text,
                                 state.totalTargetPots,
@@ -142,7 +136,6 @@ fun SortStreakScreen(
             }
         }
 
-        // Settings Modal accessible from Home Screen
         if (state.showSettingsModal) {
             SettingsModal(
                 soundEnabled = state.soundEnabled,
@@ -174,7 +167,6 @@ private fun GamePlayContent(
             .fillMaxSize()
             .background(CreamCanvas),
     ) {
-        // Painted sunlit botanical conservatory backdrop
         val previewPainter = if (LocalInspectionMode.current) {
             painterResource(R.drawable.img_botanical_backdrop_1798386559237)
         } else null
@@ -209,44 +201,110 @@ private fun GamePlayContent(
                 onRestart = viewModel::onRestartClicked,
             )
 
-            // Subtle contextual chip for Daily Challenge or active vine locks
-            val hasLocks = state.activeRibbons.any { r -> r.flowers.any { it.isLocked } }
-            if (state.activeTab == GameTab.DAILY || hasLocks) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp),
-                ) {
-                    if (state.activeTab == GameTab.DAILY) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = WarmIvoryCard.copy(alpha = 0.88f),
-                            border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            // Non-blocking floating overlay slot ABOVE the wooden shelf for callouts & error toasts!
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Contextual Daily/Lock badge (only when no toast/callout is active)
+                val hasLocks = state.activeRibbons.any { r -> r.flowers.any { it.isLocked } }
+                if (state.calloutBannerText == null && state.toastMessage == null && (state.activeTab == GameTab.DAILY || hasLocks)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (state.activeTab == GameTab.DAILY) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = WarmIvoryCard.copy(alpha = 0.88f),
+                                border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f)),
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, null, tint = ForestGreen, modifier = Modifier.size(13.dp))
-                                Text(stringResource(R.string.daily_banner_note), style = MaterialTheme.typography.labelSmall, color = ForestGreen)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, null, tint = ForestGreen, modifier = Modifier.size(13.dp))
+                                    Text(stringResource(R.string.daily_banner_note), style = MaterialTheme.typography.labelSmall, color = ForestGreen)
+                                }
+                            }
+                        }
+                        if (hasLocks) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFFFFF8E1),
+                                border = BorderStroke(1.dp, Color(0xFFE9C46A)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Lock, null, tint = Color(0xFF9C6605), modifier = Modifier.size(12.dp))
+                                    Text(stringResource(R.string.err_locked_vine), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A5904))
+                                }
                             }
                         }
                     }
-                    if (hasLocks) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFFFF8E1),
-                            border = BorderStroke(1.dp, Color(0xFFE9C46A)),
+                }
+
+                // Bouncy Callout Banner ("Perfect Match", "Nice Link", "Full Bloom", "Nice!", "Great!", "Amazing!")
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = state.calloutBannerText != null && !state.showVictoryModal,
+                    enter = fadeIn() + scaleIn(initialScale = 0.72f),
+                    exit = fadeOut(),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (state.isBloomBanner) Color(0xFFFFF7D4) else Color(0xFFE7F6EC),
+                        border = BorderStroke(1.8.dp, if (state.isBloomBanner) GoldFrameMid else ForestGreen.copy(alpha = 0.55f)),
+                        shadowElevation = 6.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.Lock, null, tint = Color(0xFF9C6605), modifier = Modifier.size(12.dp))
-                                Text(stringResource(R.string.err_locked_vine), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A5904))
-                            }
+                            Icon(Icons.Rounded.LocalFlorist, null, tint = ForestGreen, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = state.calloutBannerText.orEmpty(),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ForestGreen,
+                            )
+                        }
+                    }
+                }
+
+                // Invalid-Move / Info Floral Toast positioned CLEANLY ABOVE the wooden shelf!
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = state.toastMessage != null && state.calloutBannerText == null && !state.showVictoryModal,
+                    enter = fadeIn() + slideInVertically { -it / 2 },
+                    exit = fadeOut() + slideOutVertically { -it / 2 },
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (state.isErrorToast) Color(0xFF8E2B25) else InkDark.copy(alpha = 0.90f),
+                        border = BorderStroke(1.dp, if (state.isErrorToast) Color(0xFFFFB5AE) else Color(0x40FFFFFF)),
+                        shadowElevation = 6.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFlorist,
+                                contentDescription = null,
+                                tint = if (state.isErrorToast) Color(0xFFFFD6D1) else Color(0xFF9DF0B8),
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = state.toastMessage.orEmpty(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                            )
                         }
                     }
                 }
@@ -264,52 +322,24 @@ private fun GamePlayContent(
                 } else {
                     GameBoardCanvas(
                         state = state,
-                        onStartPickup = viewModel::onStartPickup,
-                        onTapFlowerOrRibbon = viewModel::onTapFlowerOrRibbon,
+                        onStartDragging = viewModel::startDragging,
+                        onUpdateDrag = viewModel::updateDrag,
+                        onFinishDrag = viewModel::finishDrag,
+                        onTapSelectFlower = viewModel::onTapSelectFlower,
                         onAttemptDrop = viewModel::attemptDrop,
-                        onCancelSelection = viewModel::onCancelSelection,
+                        onCancelMove = viewModel::clearActiveMove,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
 
-                // Escalating Full Bloom Celebration Banner ("Full Bloom", "Nice!", "Great!", "Excellent!", "Amazing!")
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = state.bloomBannerText != null && !state.showVictoryModal,
-                    enter = fadeIn() + scaleIn(initialScale = 0.7f),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 8.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFFFFF7D4),
-                        border = BorderStroke(2.dp, GoldFrameMid),
-                        shadowElevation = 8.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.LocalFlorist, null, tint = ForestGreen, modifier = Modifier.size(20.dp))
-                            Text(
-                                text = state.bloomBannerText.orEmpty(),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = ForestGreen,
-                            )
-                        }
-                    }
-                }
-
-                // Deadlock Banner
+                // Deadlock Banner (bottom edge)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = state.isStuck && !state.showVictoryModal,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 14.dp),
+                        .padding(bottom = 12.dp),
                 ) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -323,46 +353,7 @@ private fun GamePlayContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Rounded.WarningAmber, null, tint = DangerRed, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "No moves left — tap Undo or Restart",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = DangerRed,
-                            )
-                        }
-                    }
-                }
-
-                // Floral Toast Badge ("Connect same color.", "Not enough space.", etc.)
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = state.toastMessage != null && !state.isStuck && !state.showVictoryModal,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 12.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (state.isErrorToast) Color(0xFF8E2B25) else InkDark.copy(alpha = 0.90f),
-                        border = BorderStroke(1.dp, if (state.isErrorToast) Color(0xFFFFB5AE) else Color(0x40FFFFFF)),
-                        shadowElevation = 6.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFlorist,
-                                contentDescription = null,
-                                tint = if (state.isErrorToast) Color(0xFFFFD6D1) else Color(0xFF9DF0B8),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = state.toastMessage.orEmpty(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                            )
+                            Text("No moves left — tap Undo or Restart", style = MaterialTheme.typography.labelLarge, color = DangerRed)
                         }
                     }
                 }
@@ -378,7 +369,6 @@ private fun GamePlayContent(
             )
         }
 
-        // Victory Celebration Overlay (Flower Cart)
         if (state.showVictoryModal) {
             VictoryModal(
                 bloomedPots = state.completedShelfPots,

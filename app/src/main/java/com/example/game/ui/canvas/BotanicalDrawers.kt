@@ -24,22 +24,23 @@ import com.example.ui.theme.BrassEyelet
 import com.example.ui.theme.BrassEyeletDark
 import com.example.ui.theme.GoldGlow
 import com.example.ui.theme.GoldStar
-import com.example.ui.theme.JuteDark
-import com.example.ui.theme.JuteLight
-import com.example.ui.theme.JuteMid
 import com.example.ui.theme.ValidGreenBorder
 import com.example.ui.theme.VineGreen
 import com.example.ui.theme.VineLight
-import com.example.ui.theme.WoodDark
-import com.example.ui.theme.WoodGrain
-import com.example.ui.theme.WoodMid
-import com.example.ui.theme.WoodTop
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+// Warm beveled light-oak wooden shelf palette
+private val OakHighlight = Color(0xFFE9C99D)
+private val OakTop = Color(0xFFD9B07A)
+private val OakMid = Color(0xFFBC8A52)
+private val OakDark = Color(0xFF8B5D30)
+private val OakGrain = Color(0x3069411D)
+
 /**
- * Horizontal carved wooden shelf with grain stripes, brass end caps, and eyelet rings.
+ * Thicker beveled light-oak horizontal wooden shelf with subtle grain stripes,
+ * gleaming brass end caps, and metallic eyelet rings under every ribbon.
  */
 fun DrawScope.drawWoodenRack(
     left: Float,
@@ -49,130 +50,179 @@ fun DrawScope.drawWoodenRack(
     ropeXs: List<Float>,
     eyeletRadius: Float,
 ) {
+    // Grounded soft shadow beneath shelf
     drawRoundRect(
-        color = Color(0x2B3A2612),
-        topLeft = Offset(left + 2f, top + height * 0.25f),
-        size = Size(width - 4f, height * 0.98f),
-        cornerRadius = CornerRadius(height * 0.45f, height * 0.45f),
+        color = Color(0x2E3F2912),
+        topLeft = Offset(left + 3f, top + height * 0.28f),
+        size = Size(width - 6f, height * 0.96f),
+        cornerRadius = CornerRadius(height * 0.40f, height * 0.40f),
     )
+
+    // Beveled light-oak plank body
     drawRoundRect(
-        brush = Brush.verticalGradient(listOf(WoodTop, WoodMid, WoodDark), top, top + height),
+        brush = Brush.verticalGradient(
+            listOf(OakHighlight, OakTop, OakMid, OakDark),
+            startY = top,
+            endY = top + height,
+        ),
         topLeft = Offset(left, top),
         size = Size(width, height),
-        cornerRadius = CornerRadius(height * 0.42f, height * 0.42f),
+        cornerRadius = CornerRadius(height * 0.36f, height * 0.36f),
     )
-    floatArrayOf(0.24f, 0.45f, 0.66f, 0.81f).forEachIndexed { idx, frac ->
+
+    // Subtle horizontal oak grain lines
+    floatArrayOf(0.24f, 0.44f, 0.64f, 0.80f).forEachIndexed { idx, frac ->
         val yBase = top + height * frac
         val grain = Path().apply {
-            moveTo(left + height * 0.45f, yBase)
-            val segments = 5
-            val step = (width - height * 0.9f) / segments
+            moveTo(left + height * 0.4f, yBase)
+            val segments = 6
+            val step = (width - height * 0.8f) / segments
             for (s in 1..segments) {
-                val x1 = left + height * 0.45f + (s - 0.5f) * step
-                val x2 = left + height * 0.45f + s * step
-                val wave = if ((s + idx) % 2 == 0) -height * 0.06f else height * 0.06f
+                val x1 = left + height * 0.4f + (s - 0.5f) * step
+                val x2 = left + height * 0.4f + s * step
+                val wave = if ((s + idx) % 2 == 0) -height * 0.055f else height * 0.055f
                 quadraticTo(x1, yBase + wave, x2, yBase)
             }
         }
         drawPath(
             path = grain,
-            color = WoodGrain,
-            style = Stroke(width = (height * 0.055f).coerceAtLeast(1.2f), cap = StrokeCap.Round),
+            color = OakGrain,
+            style = Stroke(width = (height * 0.05f).coerceAtLeast(1.3f), cap = StrokeCap.Round),
         )
     }
+
+    // Crisp top bevel specular sheen
     drawLine(
-        color = Color(0x55FFE6BF),
-        start = Offset(left + height * 0.45f, top + height * 0.14f),
-        end = Offset(left + width - height * 0.45f, top + height * 0.14f),
-        strokeWidth = (height * 0.09f).coerceAtLeast(1.5f),
+        color = Color(0x88FFF4DE),
+        start = Offset(left + height * 0.42f, top + height * 0.13f),
+        end = Offset(left + width - height * 0.42f, top + height * 0.13f),
+        strokeWidth = (height * 0.11f).coerceAtLeast(2f),
         cap = StrokeCap.Round,
     )
-    val capW = height * 0.34f
-    listOf(left + height * 0.18f, left + width - height * 0.18f - capW).forEach { capX ->
+
+    // Bottom edge depth shadow line
+    drawLine(
+        color = Color(0x555E3A17),
+        start = Offset(left + height * 0.4f, top + height - height * 0.10f),
+        end = Offset(left + width - height * 0.4f, top + height - height * 0.10f),
+        strokeWidth = (height * 0.08f).coerceAtLeast(1.5f),
+        cap = StrokeCap.Round,
+    )
+
+    // Brass end caps
+    val capW = height * 0.30f
+    listOf(left + height * 0.16f, left + width - height * 0.16f - capW).forEach { capX ->
         drawRoundRect(
-            brush = Brush.verticalGradient(listOf(BrassEyelet, BrassEyeletDark), top + height * 0.08f, top + height * 0.92f),
+            brush = Brush.verticalGradient(listOf(Color(0xFFFFEBB0), BrassEyelet, BrassEyeletDark), top + height * 0.08f, top + height * 0.92f),
             topLeft = Offset(capX, top + height * 0.08f),
             size = Size(capW, height * 0.84f),
             cornerRadius = CornerRadius(capW * 0.4f, capW * 0.4f),
         )
     }
+
     drawRoundRect(
-        color = Color(0x503A200D),
+        color = Color(0x454A2C10),
         topLeft = Offset(left, top),
         size = Size(width, height),
-        cornerRadius = CornerRadius(height * 0.42f, height * 0.42f),
+        cornerRadius = CornerRadius(height * 0.36f, height * 0.36f),
         style = Stroke(width = 2f),
     )
+
+    // Metallic brass eyelet rings directly below each pot
     ropeXs.forEach { rx ->
-        val ey = top + height + eyeletRadius * 0.18f
+        val ey = top + height + eyeletRadius * 0.16f
         drawRoundRect(
             color = BrassEyeletDark,
-            topLeft = Offset(rx - eyeletRadius * 0.72f, top + height - eyeletRadius * 0.38f),
-            size = Size(eyeletRadius * 1.44f, eyeletRadius * 0.62f),
+            topLeft = Offset(rx - eyeletRadius * 0.78f, top + height - eyeletRadius * 0.40f),
+            size = Size(eyeletRadius * 1.56f, eyeletRadius * 0.64f),
             cornerRadius = CornerRadius(4f, 4f),
         )
         drawCircle(
             color = Color(0x402E1C0A),
             radius = eyeletRadius + 1.5f,
             center = Offset(rx, ey + 2f),
-            style = Stroke(width = eyeletRadius * 0.46f),
+            style = Stroke(width = eyeletRadius * 0.44f),
         )
         drawCircle(
             brush = Brush.linearGradient(
-                listOf(Color(0xFFF6DF9E), BrassEyelet, BrassEyeletDark),
+                listOf(Color(0xFFFFECAF), BrassEyelet, BrassEyeletDark),
                 Offset(rx - eyeletRadius, ey - eyeletRadius),
                 Offset(rx + eyeletRadius, ey + eyeletRadius),
             ),
             radius = eyeletRadius,
             center = Offset(rx, ey),
-            style = Stroke(width = eyeletRadius * 0.44f),
+            style = Stroke(width = eyeletRadius * 0.42f),
         )
     }
 }
 
 /**
- * Vertical braided jute ribbon with diagonal twist shading and bottom wooden knot ball.
+ * Glossy color-matched hanging satin ribbon linked directly to its overhead ceramic pot.
+ * White Buffer Pots get a crisp pearl-white satin ribbon; Colored Target Pots match their flower hue.
  */
-fun DrawScope.drawBraidedRope(
+fun DrawScope.drawSatinRibbon(
     x: Float,
     topY: Float,
     bottomY: Float,
-    ropeWidth: Float,
-    isBuffer: Boolean = false,
+    ribbonWidth: Float,
+    targetColor: FlowerColor?,
 ) {
-    val halfW = ropeWidth / 2f
-    val ropeHeight = (bottomY - topY).coerceAtLeast(10f)
+    val halfW = ribbonWidth / 2f
+    val ribbonH = (bottomY - topY).coerceAtLeast(10f)
+
+    // Soft side drop shadow
     drawRoundRect(
-        color = Color(0x1E3D2A15),
+        color = Color(0x1E352414),
         topLeft = Offset(x - halfW + 2.5f, topY + 2f),
-        size = Size(ropeWidth, ropeHeight),
+        size = Size(ribbonWidth, ribbonH),
         cornerRadius = CornerRadius(halfW, halfW),
     )
-    val baseColors = if (isBuffer) {
-        listOf(Color(0xFFCBC4B4), Color(0xFFFBF8F0), Color(0xFFE6DEC9), Color(0xFFB5AE9D))
-    } else {
-        listOf(JuteDark, JuteLight, JuteMid, JuteDark)
-    }
-    drawRoundRect(
-        brush = Brush.horizontalGradient(baseColors, x - halfW, x + halfW),
-        topLeft = Offset(x - halfW, topY),
-        size = Size(ropeWidth, ropeHeight),
-        cornerRadius = CornerRadius(halfW, halfW),
-    )
-    val step = (ropeWidth * 1.18f).coerceAtLeast(7f)
-    var y = topY + step * 0.4f
-    while (y < bottomY - step * 0.35f) {
-        drawLine(
-            color = if (isBuffer) Color(0x3A8A8272) else Color(0x5A5B4021),
-            start = Offset(x - halfW * 0.85f, y - step * 0.25f),
-            end = Offset(x + halfW * 0.85f, y + step * 0.35f),
-            strokeWidth = (ropeWidth * 0.16f).coerceAtLeast(1.2f),
-            cap = StrokeCap.Round,
+
+    // Satin ribbon palette matching overhead pot
+    val (edgeColor, midColor, shineColor, knotColors) = if (targetColor == null) {
+        RibbonPalette(
+            edge = Color(0xFFCFC7B6),
+            mid = Color(0xFFF3EFE6),
+            shine = Color(0xFFFFFFFF),
+            knot = listOf(Color(0xFFFFFFFF), Color(0xFFE6DFD0), Color(0xFFB5AC99)),
         )
-        y += step
+    } else {
+        RibbonPalette(
+            edge = targetColor.potShadow.copy(alpha = 0.85f),
+            mid = targetColor.potBase.copy(alpha = 0.88f),
+            shine = targetColor.potHighlight.copy(alpha = 0.96f),
+            knot = listOf(targetColor.potHighlight, targetColor.potBase, targetColor.potShadow),
+        )
     }
-    val knotRadius = ropeWidth * 1.15f
-    val knotCenter = Offset(x, bottomY + knotRadius * 0.50f)
+
+    drawRoundRect(
+        brush = Brush.horizontalGradient(
+            listOf(edgeColor, midColor, shineColor, midColor, edgeColor),
+            startX = x - halfW,
+            endX = x + halfW,
+        ),
+        topLeft = Offset(x - halfW, topY),
+        size = Size(ribbonWidth, ribbonH),
+        cornerRadius = CornerRadius(halfW, halfW),
+    )
+
+    // Subtle vertical satin stitch edges for woven ribbon feel
+    drawLine(
+        color = Color(0x45FFFFFF),
+        start = Offset(x - halfW * 0.62f, topY + 4f),
+        end = Offset(x - halfW * 0.62f, bottomY - 4f),
+        strokeWidth = 1.4f,
+    )
+    drawLine(
+        color = Color(0x45FFFFFF),
+        start = Offset(x + halfW * 0.62f, topY + 4f),
+        end = Offset(x + halfW * 0.62f, bottomY - 4f),
+        strokeWidth = 1.4f,
+    )
+
+    // Matching glossy satin bead/knot tip terminating the bottom of the ribbon
+    val knotRadius = ribbonWidth * 0.96f
+    val knotCenter = Offset(x, bottomY + knotRadius * 0.44f)
     drawCircle(
         color = Color(0x283A2612),
         radius = knotRadius * 1.02f,
@@ -180,23 +230,29 @@ fun DrawScope.drawBraidedRope(
     )
     drawCircle(
         brush = Brush.radialGradient(
-            colors = if (isBuffer) listOf(Color(0xFFFFFFFF), Color(0xFFE5DFCE), Color(0xFFB5AA94))
-            else listOf(WoodTop, WoodMid, WoodDark),
-            center = knotCenter + Offset(-knotRadius * 0.3f, -knotRadius * 0.32f),
+            colors = knotColors,
+            center = knotCenter + Offset(-knotRadius * 0.28f, -knotRadius * 0.30f),
             radius = knotRadius * 1.45f,
         ),
         radius = knotRadius,
         center = knotCenter,
     )
     drawCircle(
-        color = Color(0x55FFFFFF),
-        radius = knotRadius * 0.26f,
-        center = knotCenter + Offset(-knotRadius * 0.32f, -knotRadius * 0.32f),
+        color = Color(0x66FFFFFF),
+        radius = knotRadius * 0.28f,
+        center = knotCenter + Offset(-knotRadius * 0.28f, -knotRadius * 0.28f),
     )
 }
 
+private data class RibbonPalette(
+    val edge: Color,
+    val mid: Color,
+    val shine: Color,
+    val knot: List<Color>,
+)
+
 /**
- * Draws either a gleaming White Buffer ceramic pot OR a Colored Target ceramic pot.
+ * Draws either a gleaming White Buffer ceramic pot OR a prominently scaled Colored Target ceramic pot.
  */
 fun DrawScope.drawRibbonPot(
     centerX: Float,
@@ -212,11 +268,11 @@ fun DrawScope.drawRibbonPot(
     val isWhite = slot.kind == PotKind.WHITE_BUFFER || targetColor == null
 
     if (slot.isKeyPot && !isBloomedMini) {
-        val haloRadius = maxOf(potWidth, potHeight) * (0.72f + 0.06f * sin(pulsePhase * 2f * PI.toFloat()))
-        val haloCenter = Offset(centerX, bottomY - potHeight * 0.56f)
+        val haloRadius = maxOf(potWidth, potHeight) * (0.68f + 0.05f * sin(pulsePhase * 2f * PI.toFloat()))
+        val haloCenter = Offset(centerX, bottomY - potHeight * 0.54f)
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0x55FFD65A), Color(0x22FFD65A), Color.Transparent),
+                listOf(Color(0x55FFD65A), Color(0x20FFD65A), Color.Transparent),
                 haloCenter,
                 haloRadius * 1.25f,
             ),
@@ -271,6 +327,40 @@ fun DrawScope.drawMiniShelfPot(
     )
 }
 
+/**
+ * Miniature neutral grey ceramic pot silhouette used for uncompleted slots in the top progress shelf.
+ */
+fun DrawScope.drawGreyPotSilhouette(
+    centerX: Float,
+    bottomY: Float,
+    potWidth: Float,
+    potHeight: Float,
+) {
+    val rimH = potHeight * 0.28f
+    val bodyTopY = bottomY - potHeight + rimH * 0.65f
+    val bodyBottomW = potWidth * 0.66f
+    val bodyTopW = potWidth * 0.90f
+    val silhouetteColor = Color(0xFFCCD3CD)
+    val rimColor = Color(0xFFB7C1B9)
+
+    val body = Path().apply {
+        moveTo(centerX - bodyTopW / 2f, bodyTopY)
+        lineTo(centerX + bodyTopW / 2f, bodyTopY)
+        lineTo(centerX + bodyBottomW / 2f, bottomY - 2f)
+        quadraticTo(centerX + bodyBottomW / 2f, bottomY, centerX + bodyBottomW / 2f - 2f, bottomY)
+        lineTo(centerX - bodyBottomW / 2f + 2f, bottomY)
+        quadraticTo(centerX - bodyBottomW / 2f, bottomY, centerX - bodyBottomW / 2f, bottomY - 2f)
+        close()
+    }
+    drawPath(body, color = silhouetteColor)
+    drawRoundRect(
+        color = rimColor,
+        topLeft = Offset(centerX - potWidth / 2f, bottomY - potHeight + rimH * 0.14f),
+        size = Size(potWidth, rimH),
+        cornerRadius = CornerRadius(rimH * 0.45f, rimH * 0.45f),
+    )
+}
+
 private fun DrawScope.drawCeramicPotShell(
     centerX: Float,
     bottomY: Float,
@@ -284,17 +374,17 @@ private fun DrawScope.drawCeramicPotShell(
     isBloomed: Boolean,
     fillCount: Int,
 ) {
-    val rimHeight = potHeight * 0.26f
+    val rimHeight = potHeight * 0.27f
     val bodyTopY = bottomY - potHeight + rimHeight * 0.65f
     val bodyBottomWidth = potWidth * 0.68f
-    val bodyTopWidth = potWidth * 0.90f
+    val bodyTopWidth = potWidth * 0.92f
 
     // 3 blooming stems sprouting out of completed pots
     if (isBloomed && emblemColor != null) {
-        val soilY = bottomY - potHeight + rimHeight * 0.3f
+        val soilY = bottomY - potHeight + rimHeight * 0.30f
         listOf(
             Triple(-potWidth * 0.25f, -potHeight * 0.66f, -18f),
-            Triple(0f, -potHeight * 0.88f, 0f),
+            Triple(0f, -potHeight * 0.90f, 0f),
             Triple(potWidth * 0.25f, -potHeight * 0.62f, 18f),
         ).forEachIndexed { idx, (dx, dy, _) ->
             val endX = centerX + dx
@@ -306,7 +396,7 @@ private fun DrawScope.drawCeramicPotShell(
             drawPath(
                 p,
                 color = if (idx == 1) Color(0xFF287544) else Color(0xFF3E965C),
-                style = Stroke(width = (potWidth * 0.08f).coerceAtLeast(2.2f), cap = StrokeCap.Round),
+                style = Stroke(width = (potWidth * 0.08f).coerceAtLeast(2.0f), cap = StrokeCap.Round),
             )
             drawFlowerBlossom(
                 center = Offset(endX, endY),
@@ -317,18 +407,18 @@ private fun DrawScope.drawCeramicPotShell(
         }
     }
 
-    // Contact shadow
+    // Grounded contact shadow on the oak shelf
     drawOval(
-        color = Color(0x30331D0A),
-        topLeft = Offset(centerX - bodyBottomWidth * 0.62f, bottomY - 4f),
-        size = Size(bodyBottomWidth * 1.24f, 8f),
+        color = Color(0x363A240E),
+        topLeft = Offset(centerX - bodyBottomWidth * 0.64f, bottomY - 4f),
+        size = Size(bodyBottomWidth * 1.28f, 9f),
     )
 
     // Soil peeking inside rim
     drawOval(
         color = if (emblemColor == null) Color(0xFFDFD7C5) else Color(0xFF4B3221),
-        topLeft = Offset(centerX - potWidth * 0.39f, bottomY - potHeight + 1f),
-        size = Size(potWidth * 0.78f, rimHeight * 0.56f),
+        topLeft = Offset(centerX - potWidth * 0.40f, bottomY - potHeight + 1f),
+        size = Size(potWidth * 0.80f, rimHeight * 0.56f),
     )
 
     val bodyPath = Path().apply {
@@ -350,7 +440,7 @@ private fun DrawScope.drawCeramicPotShell(
     )
     drawPath(bodyPath, color = Color(0x3828140B), style = Stroke(width = 1.6f, join = StrokeJoin.Round))
 
-    // Rim collar
+    // Thick ceramic rim collar
     val rimTopY = bottomY - potHeight
     drawRoundRect(
         brush = Brush.horizontalGradient(
@@ -362,52 +452,39 @@ private fun DrawScope.drawCeramicPotShell(
         size = Size(potWidth, rimHeight),
         cornerRadius = CornerRadius(rimHeight * 0.42f, rimHeight * 0.42f),
     )
-    // Specular glaze streak
+    // Specular ceramic glaze highlight
     drawLine(
-        color = Color(0x55FFFFFF),
+        color = Color(0x5EFFFFFF),
         start = Offset(centerX - bodyTopWidth * 0.28f, bodyTopY + potHeight * 0.18f),
         end = Offset(centerX - bodyBottomWidth * 0.27f, bottomY - potHeight * 0.20f),
         strokeWidth = (potWidth * 0.08f).coerceAtLeast(2f),
         cap = StrokeCap.Round,
     )
 
-    // Center emblem
-    val emblemCenter = Offset(centerX, bodyTopY + (bottomY - bodyTopY) * 0.48f)
+    // Front emblem badge
+    val emblemCenter = Offset(centerX, bodyTopY + (bottomY - bodyTopY) * 0.47f)
     when {
         isKeyPot -> drawMiniKeyIcon(emblemCenter, potWidth * 0.28f)
         emblemColor == null -> {
-            // Subtle white buffer tray emblem (dashed white-sage ring)
             drawCircle(
                 color = Color(0xFF8CA093),
                 radius = potWidth * 0.15f,
                 center = emblemCenter,
-                style = Stroke(
-                    width = 2.2f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
-                ),
+                style = Stroke(width = 2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))),
             )
         }
         else -> {
-            drawCircle(
-                color = Color(0x45FFFFFF),
-                radius = potWidth * 0.18f,
-                center = emblemCenter,
-            )
-            drawFlowerBlossom(
-                center = emblemCenter,
-                radius = potWidth * 0.155f,
-                color = emblemColor,
-                subtleOutline = false,
-            )
+            drawCircle(color = Color(0x48FFFFFF), radius = potWidth * 0.19f, center = emblemCenter)
+            drawFlowerBlossom(emblemCenter, potWidth * 0.165f, emblemColor, subtleOutline = false)
         }
     }
 
-    // Matching progress dots (up to 6 tiny pips around base rim) when active colored target pot
+    // Matching progress dots (0..6) along base of active target pots
     if (fillCount in 0..6 && !isBloomed && potWidth >= 48f) {
-        val pipR = (potWidth * 0.042f).coerceAtLeast(2.2f)
+        val pipR = (potWidth * 0.042f).coerceAtLeast(2.4f)
         val totalSpan = potWidth * 0.56f
         val step = totalSpan / 5f
-        val pipY = bottomY - pipR * 2.2f
+        val pipY = bottomY - pipR * 2.3f
         for (i in 0 until 6) {
             val px = centerX - totalSpan / 2f + i * step
             drawCircle(
@@ -418,10 +495,9 @@ private fun DrawScope.drawCeramicPotShell(
         }
     }
 
-    // Green checkmark badge for completed pots
-    if (isBloomed && potWidth >= 36f) {
-        val br = (potWidth * 0.20f).coerceAtLeast(7f)
-        val bc = Offset(centerX + bodyBottomWidth * 0.44f, bottomY - br * 0.36f)
+    if (isBloomed && potWidth >= 32f) {
+        val br = (potWidth * 0.21f).coerceAtLeast(6.5f)
+        val bc = Offset(centerX + bodyBottomWidth * 0.44f, bottomY - br * 0.34f)
         drawCircle(color = Color.White, radius = br + 2f, center = bc)
         drawCircle(
             brush = Brush.verticalGradient(listOf(Color(0xFF42B86F), Color(0xFF217D45)), bc.y - br, bc.y + br),
@@ -469,15 +545,16 @@ fun DrawScope.drawFlowerNode(
     isHighlighted: Boolean = false,
     pulsePhase: Float = 0f,
     scaleMultiplier: Float = 1f,
+    alpha: Float = 1f,
 ) {
     val r = radius * scaleMultiplier
-    if (r <= 1f) return
+    if (r <= 1f || alpha <= 0.01f) return
 
-    if (isHighlighted) {
+    if (isHighlighted && alpha >= 0.9f) {
         val auraR = r * (1.42f + 0.12f * sin(pulsePhase * 2f * PI.toFloat()))
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0x90FFE47A), Color(0x38FFD142), Color.Transparent),
+                listOf(Color(0x96FFE47A), Color(0x3DFFD142), Color.Transparent),
                 center,
                 auraR,
             ),
@@ -486,158 +563,124 @@ fun DrawScope.drawFlowerNode(
         )
     }
 
-    drawCircle(
-        color = if (isHighlighted) Color(0x36281A08) else Color(0x20281A08),
-        radius = r * 0.88f,
-        center = center + Offset(0f, if (isHighlighted) r * 0.25f else r * 0.12f),
-    )
-
-    if (flower.isMystery) {
-        drawMysteryFlower(center, r)
-    } else {
-        drawFlowerBlossom(center, r, flower.color)
+    if (alpha >= 0.9f) {
+        drawCircle(
+            color = if (isHighlighted) Color(0x38281A08) else Color(0x20281A08),
+            radius = r * 0.88f,
+            center = center + Offset(0f, if (isHighlighted) r * 0.25f else r * 0.12f),
+        )
     }
 
-    flower.lockKeyColor?.let { keyColor ->
-        drawVineLockOverlay(center, r, keyColor)
+    if (flower.isMystery) {
+        drawMysteryFlower(center, r, alpha)
+    } else {
+        drawFlowerBlossom(center, r, flower.color, alpha = alpha)
+    }
+
+    if (alpha >= 0.85f) {
+        flower.lockKeyColor?.let { keyColor ->
+            drawVineLockOverlay(center, r, keyColor)
+        }
     }
 }
 
 /**
- * Renders all 8 distinct custom botanical flower species with rich radial shading.
+ * Renders all 8 distinct custom botanical flower species with optional alpha (for hover ghost previews).
  */
 fun DrawScope.drawFlowerBlossom(
     center: Offset,
     radius: Float,
     color: FlowerColor,
     subtleOutline: Boolean = true,
+    alpha: Float = 1f,
 ) {
     val gradient = Brush.radialGradient(
-        colors = listOf(color.lightColor, color.midColor, color.darkColor),
+        colors = listOf(
+            color.lightColor.copy(alpha = alpha),
+            color.midColor.copy(alpha = alpha),
+            color.darkColor.copy(alpha = alpha),
+        ),
         center = center + Offset(-radius * 0.16f, -radius * 0.16f),
         radius = radius * 1.15f,
     )
-    val outline = color.darkColor.copy(alpha = 0.55f)
+    val outline = color.darkColor.copy(alpha = 0.55f * alpha)
     val stroke = Stroke(width = (radius * 0.06f).coerceAtLeast(1.0f), join = StrokeJoin.Round)
 
     when (color) {
-        // 1. lightBlue: 6-petal sky-blue daisy with yellow star center
         FlowerColor.LIGHT_BLUE -> {
             for (i in 0 until 6) {
-                val deg = i * 60f
-                withTransform({ rotate(deg, center) }) {
-                    drawOval(
-                        brush = gradient,
-                        topLeft = Offset(center.x - radius * 0.25f, center.y - radius * 0.99f),
-                        size = Size(radius * 0.50f, radius * 0.84f),
-                    )
-                    if (subtleOutline) {
-                        drawOval(
-                            color = outline,
-                            topLeft = Offset(center.x - radius * 0.25f, center.y - radius * 0.99f),
-                            size = Size(radius * 0.50f, radius * 0.84f),
-                            style = stroke,
-                        )
-                    }
+                withTransform({ rotate(i * 60f, center) }) {
+                    drawOval(gradient, Offset(center.x - radius * 0.25f, center.y - radius * 0.99f), Size(radius * 0.50f, radius * 0.84f))
+                    if (subtleOutline) drawOval(outline, Offset(center.x - radius * 0.25f, center.y - radius * 0.99f), Size(radius * 0.50f, radius * 0.84f), style = stroke)
                 }
             }
-            // Yellow 5-point star center
-            drawStar(center = center, outerR = radius * 0.34f, innerR = radius * 0.17f, points = 5, fill = color.centerColor)
-            drawCircle(color = Color(0xFFD99B00), radius = radius * 0.11f, center = center)
+            drawStar(center, radius * 0.34f, radius * 0.17f, 5, color.centerColor.copy(alpha = alpha))
+            drawCircle(Color(0xFFD99B00).copy(alpha = alpha), radius * 0.11f, center)
         }
-
-        // 2. darkBlue: 5-petal royal-blue rounded blossom with golden center
         FlowerColor.DARK_BLUE -> {
             for (i in 0 until 5) {
                 val a = (i * 72f - 90f) * PI / 180.0
-                val px = center.x + (radius * 0.45f * cos(a)).toFloat()
-                val py = center.y + (radius * 0.45f * sin(a)).toFloat()
-                drawCircle(brush = gradient, radius = radius * 0.46f, center = Offset(px, py))
-                if (subtleOutline) drawCircle(outline, radius * 0.46f, Offset(px, py), style = stroke)
+                val pt = Offset(center.x + (radius * 0.45f * cos(a)).toFloat(), center.y + (radius * 0.45f * sin(a)).toFloat())
+                drawCircle(gradient, radius * 0.46f, pt)
+                if (subtleOutline) drawCircle(outline, radius * 0.46f, pt, style = stroke)
             }
-            // Inner petal sheen + golden center
-            drawCircle(color = Color(0x38FFFFFF), radius = radius * 0.36f, center = center)
+            drawCircle(Color(0x38FFFFFF).copy(alpha = 0.22f * alpha), radius * 0.36f, center)
             drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Color(0xFFFFF2A6), color.centerColor, Color(0xFFC98B06)),
-                    center,
-                    radius * 0.28f,
-                ),
-                radius = radius * 0.26f,
-                center = center,
+                Brush.radialGradient(listOf(Color(0xFFFFF2A6).copy(alpha = alpha), color.centerColor.copy(alpha = alpha), Color(0xFFC98B06).copy(alpha = alpha)), center, radius * 0.28f),
+                radius * 0.26f, center,
             )
         }
-
-        // 3. green: layered emerald leafy-petal bloom with warm orange-yellow center
         FlowerColor.GREEN -> {
-            // Back layer (4 wider pointed emerald leaves)
             for (i in 0 until 4) {
-                val deg = i * 90f + 45f
-                withTransform({ rotate(deg, center) }) {
+                withTransform({ rotate(i * 90f + 45f, center) }) {
                     val leaf = Path().apply {
                         moveTo(center.x, center.y)
                         cubicTo(center.x - radius * 0.50f, center.y - radius * 0.25f, center.x - radius * 0.45f, center.y - radius * 0.80f, center.x, center.y - radius * 1.02f)
                         cubicTo(center.x + radius * 0.45f, center.y - radius * 0.80f, center.x + radius * 0.50f, center.y - radius * 0.25f, center.x, center.y)
                         close()
                     }
-                    drawPath(leaf, color = color.darkColor)
-                    drawPath(leaf, brush = gradient)
+                    drawPath(leaf, color.darkColor.copy(alpha = alpha))
+                    drawPath(leaf, gradient)
                     if (subtleOutline) drawPath(leaf, outline, style = stroke)
                 }
             }
-            // Front layer (4 rotated bright emerald inner leaves)
             for (i in 0 until 4) {
-                val deg = i * 90f
-                withTransform({ rotate(deg, center) }) {
+                withTransform({ rotate(i * 90f, center) }) {
                     val leaf = Path().apply {
                         moveTo(center.x, center.y)
                         cubicTo(center.x - radius * 0.34f, center.y - radius * 0.20f, center.x - radius * 0.32f, center.y - radius * 0.65f, center.x, center.y - radius * 0.84f)
                         cubicTo(center.x + radius * 0.32f, center.y - radius * 0.65f, center.x + radius * 0.34f, center.y - radius * 0.20f, center.x, center.y)
                         close()
                     }
-                    drawPath(leaf, brush = Brush.radialGradient(listOf(color.lightColor, color.midColor), center, radius * 0.85f))
-                    if (subtleOutline) drawPath(leaf, color.darkColor.copy(alpha = 0.45f), style = stroke)
+                    drawPath(leaf, Brush.radialGradient(listOf(color.lightColor.copy(alpha = alpha), color.midColor.copy(alpha = alpha)), center, radius * 0.85f))
+                    if (subtleOutline) drawPath(leaf, color.darkColor.copy(alpha = 0.45f * alpha), style = stroke)
                 }
             }
             drawCircle(
-                brush = Brush.radialGradient(listOf(Color(0xFFFFF0A8), color.centerColor, Color(0xFFD96D00)), center, radius * 0.28f),
-                radius = radius * 0.26f,
-                center = center,
+                Brush.radialGradient(listOf(Color(0xFFFFF0A8).copy(alpha = alpha), color.centerColor.copy(alpha = alpha), Color(0xFFD96D00).copy(alpha = alpha)), center, radius * 0.28f),
+                radius * 0.26f, center,
             )
         }
-
-        // 4. orange: 5-petal tangerine flower with amber core
         FlowerColor.ORANGE -> {
             for (i in 0 until 5) {
-                val deg = i * 72f
-                withTransform({ rotate(deg, center) }) {
+                withTransform({ rotate(i * 72f, center) }) {
                     val petal = Path().apply {
                         moveTo(center.x, center.y)
                         cubicTo(center.x - radius * 0.42f, center.y - radius * 0.28f, center.x - radius * 0.42f, center.y - radius * 0.90f, center.x, center.y - radius * 0.96f)
                         cubicTo(center.x + radius * 0.42f, center.y - radius * 0.90f, center.x + radius * 0.42f, center.y - radius * 0.28f, center.x, center.y)
                         close()
                     }
-                    drawPath(petal, brush = gradient)
+                    drawPath(petal, gradient)
                     if (subtleOutline) drawPath(petal, outline, style = stroke)
-                    // Subtle petal vein highlight
-                    drawLine(
-                        color = Color(0x45FFF3D1),
-                        start = Offset(center.x, center.y - radius * 0.25f),
-                        end = Offset(center.x, center.y - radius * 0.66f),
-                        strokeWidth = (radius * 0.055f).coerceAtLeast(1f),
-                        cap = StrokeCap.Round,
-                    )
+                    drawLine(Color(0x45FFF3D1).copy(alpha = 0.27f * alpha), Offset(center.x, center.y - radius * 0.25f), Offset(center.x, center.y - radius * 0.66f), (radius * 0.055f).coerceAtLeast(1f), StrokeCap.Round)
                 }
             }
-            drawCircle(color = Color(0xFFD96A00), radius = radius * 0.28f, center = center)
-            drawCircle(color = color.centerColor, radius = radius * 0.19f, center = center)
+            drawCircle(Color(0xFFD96A00).copy(alpha = alpha), radius * 0.28f, center)
+            drawCircle(color.centerColor.copy(alpha = alpha), radius * 0.19f, center)
         }
-
-        // 5. red: 5-petal ruffled crimson hibiscus with dark stamen center
         FlowerColor.RED -> {
             for (i in 0 until 5) {
-                val deg = i * 72f + 18f
-                withTransform({ rotate(deg, center) }) {
+                withTransform({ rotate(i * 72f + 18f, center) }) {
                     val ruffle = Path().apply {
                         moveTo(center.x, center.y)
                         cubicTo(center.x - radius * 0.48f, center.y - radius * 0.18f, center.x - radius * 0.56f, center.y - radius * 0.80f, center.x - radius * 0.22f, center.y - radius * 0.94f)
@@ -645,28 +688,20 @@ fun DrawScope.drawFlowerBlossom(
                         cubicTo(center.x + radius * 0.56f, center.y - radius * 0.80f, center.x + radius * 0.48f, center.y - radius * 0.18f, center.x, center.y)
                         close()
                     }
-                    drawPath(ruffle, brush = gradient)
+                    drawPath(ruffle, gradient)
                     if (subtleOutline) drawPath(ruffle, outline, style = stroke)
                 }
             }
-            // Dark crimson stamen center with golden pollen specks
-            drawCircle(color = color.centerColor, radius = radius * 0.27f, center = center)
+            drawCircle(color.centerColor.copy(alpha = alpha), radius * 0.27f, center)
             for (i in 0 until 6) {
                 val a = i * 60.0 * PI / 180.0
-                drawCircle(
-                    color = Color(0xFFFFD85A),
-                    radius = radius * 0.055f,
-                    center = Offset(center.x + (radius * 0.16f * cos(a)).toFloat(), center.y + (radius * 0.16f * sin(a)).toFloat()),
-                )
+                drawCircle(Color(0xFFFFD85A).copy(alpha = alpha), radius * 0.055f, Offset(center.x + (radius * 0.16f * cos(a)).toFloat(), center.y + (radius * 0.16f * sin(a)).toFloat()))
             }
-            drawCircle(color = Color(0xFFFFE77A), radius = radius * 0.07f, center = center)
+            drawCircle(Color(0xFFFFE77A).copy(alpha = alpha), radius * 0.07f, center)
         }
-
-        // 6. pink: 5-petal cherry-blossom pink flower with soft notched tips & rose center
         FlowerColor.PINK -> {
             for (i in 0 until 5) {
-                val deg = i * 72f - 18f
-                withTransform({ rotate(deg, center) }) {
+                withTransform({ rotate(i * 72f - 18f, center) }) {
                     val sakura = Path().apply {
                         moveTo(center.x, center.y)
                         cubicTo(center.x - radius * 0.44f, center.y - radius * 0.22f, center.x - radius * 0.46f, center.y - radius * 0.86f, center.x - radius * 0.14f, center.y - radius * 0.98f)
@@ -675,73 +710,50 @@ fun DrawScope.drawFlowerBlossom(
                         cubicTo(center.x + radius * 0.46f, center.y - radius * 0.86f, center.x + radius * 0.44f, center.y - radius * 0.22f, center.x, center.y)
                         close()
                     }
-                    drawPath(sakura, brush = gradient)
+                    drawPath(sakura, gradient)
                     if (subtleOutline) drawPath(sakura, outline, style = stroke)
                 }
             }
-            drawCircle(color = color.centerColor, radius = radius * 0.24f, center = center)
-            drawCircle(color = Color(0xFFD94A82), radius = radius * 0.11f, center = center)
+            drawCircle(color.centerColor.copy(alpha = alpha), radius * 0.24f, center)
+            drawCircle(Color(0xFFD94A82).copy(alpha = alpha), radius * 0.11f, center)
             for (i in 0 until 5) {
                 val a = i * 72.0 * PI / 180.0
-                drawCircle(
-                    color = Color(0xFFFFF4FA),
-                    radius = radius * 0.045f,
-                    center = Offset(center.x + (radius * 0.18f * cos(a)).toFloat(), center.y + (radius * 0.18f * sin(a)).toFloat()),
-                )
+                drawCircle(Color(0xFFFFF4FA).copy(alpha = alpha), radius * 0.045f, Offset(center.x + (radius * 0.18f * cos(a)).toFloat(), center.y + (radius * 0.18f * sin(a)).toFloat()))
             }
         }
-
-        // 7. purple: 5-petal violet bloom with bright yellow center
         FlowerColor.PURPLE -> {
             for (i in 0 until 5) {
                 val a = (i * 72f - 54f) * PI / 180.0
-                val px = center.x + (radius * 0.46f * cos(a)).toFloat()
-                val py = center.y + (radius * 0.46f * sin(a)).toFloat()
-                drawCircle(brush = gradient, radius = radius * 0.44f, center = Offset(px, py))
-                if (subtleOutline) drawCircle(outline, radius * 0.44f, Offset(px, py), style = stroke)
+                val pt = Offset(center.x + (radius * 0.46f * cos(a)).toFloat(), center.y + (radius * 0.46f * sin(a)).toFloat())
+                drawCircle(gradient, radius * 0.44f, pt)
+                if (subtleOutline) drawCircle(outline, radius * 0.44f, pt, style = stroke)
             }
-            // White delicate inner ring + bright yellow core
-            drawCircle(color = Color(0x36FFFFFF), radius = radius * 0.34f, center = center)
+            drawCircle(Color(0x36FFFFFF).copy(alpha = 0.21f * alpha), radius * 0.34f, center)
             drawCircle(
-                brush = Brush.radialGradient(listOf(Color(0xFFFFF9A8), color.centerColor, Color(0xFFD9A300)), center, radius * 0.26f),
-                radius = radius * 0.25f,
-                center = center,
+                Brush.radialGradient(listOf(Color(0xFFFFF9A8).copy(alpha = alpha), color.centerColor.copy(alpha = alpha), Color(0xFFD9A300).copy(alpha = alpha)), center, radius * 0.26f),
+                radius * 0.25f, center,
             )
         }
-
-        // 8. yellow: 10-petal golden sunflower with textured brown seed center
         FlowerColor.YELLOW -> {
             for (i in 0 until 10) {
-                val deg = i * 36f
-                withTransform({ rotate(deg, center) }) {
+                withTransform({ rotate(i * 36f, center) }) {
                     val petal = Path().apply {
                         moveTo(center.x, center.y - radius * 0.18f)
                         quadraticTo(center.x - radius * 0.20f, center.y - radius * 0.62f, center.x, center.y - radius * 1.00f)
                         quadraticTo(center.x + radius * 0.20f, center.y - radius * 0.62f, center.x, center.y - radius * 0.18f)
                         close()
                     }
-                    drawPath(petal, brush = gradient)
+                    drawPath(petal, gradient)
                     if (subtleOutline) drawPath(petal, outline, style = Stroke(width = (radius * 0.045f).coerceAtLeast(0.9f)))
                 }
             }
-            // Textured brown seed disc
             drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Color(0xFF945D30), color.centerColor, Color(0xFF3E200B)),
-                    center + Offset(-radius * 0.06f, -radius * 0.06f),
-                    radius * 0.38f,
-                ),
-                radius = radius * 0.34f,
-                center = center,
+                Brush.radialGradient(listOf(Color(0xFF945D30).copy(alpha = alpha), color.centerColor.copy(alpha = alpha), Color(0xFF3E200B).copy(alpha = alpha)), center + Offset(-radius * 0.06f, -radius * 0.06f), radius * 0.38f),
+                radius * 0.34f, center,
             )
-            // Seed texture dots arranged in concentric ring
             for (i in 0 until 8) {
                 val a = i * 45.0 * PI / 180.0
-                drawCircle(
-                    color = Color(0x88E8AF6A),
-                    radius = radius * 0.04f,
-                    center = Offset(center.x + (radius * 0.19f * cos(a)).toFloat(), center.y + (radius * 0.19f * sin(a)).toFloat()),
-                )
+                drawCircle(Color(0x88E8AF6A).copy(alpha = 0.53f * alpha), radius * 0.04f, Offset(center.x + (radius * 0.19f * cos(a)).toFloat(), center.y + (radius * 0.19f * sin(a)).toFloat()))
             }
         }
     }
@@ -760,30 +772,31 @@ private fun DrawScope.drawStar(center: Offset, outerR: Float, innerR: Float, poi
     drawPath(path, fill)
 }
 
-fun DrawScope.drawMysteryFlower(center: Offset, radius: Float) {
+fun DrawScope.drawMysteryFlower(center: Offset, radius: Float, alpha: Float = 1f) {
     val cloudBrush = Brush.radialGradient(
-        listOf(Color(0xFFFFFFFF), Color(0xFFF3F8FD), Color(0xFFD5E6F6)),
+        listOf(Color(0xFFFFFFFF).copy(alpha = alpha), Color(0xFFF3F8FD).copy(alpha = alpha), Color(0xFFD5E6F6).copy(alpha = alpha)),
         center + Offset(-radius * 0.2f, -radius * 0.2f),
         radius * 1.25f,
     )
     for (i in 0 until 6) {
         val a = i * 60.0 * PI / 180.0
-        val px = center.x + (radius * 0.45f * cos(a)).toFloat()
-        val py = center.y + (radius * 0.45f * sin(a)).toFloat()
-        drawCircle(color = Color(0x457DAFD8), radius = radius * 0.45f, center = Offset(px, py + 2f))
-        drawCircle(brush = cloudBrush, radius = radius * 0.44f, center = Offset(px, py))
+        val pt = Offset(center.x + (radius * 0.45f * cos(a)).toFloat(), center.y + (radius * 0.45f * sin(a)).toFloat())
+        if (alpha >= 0.9f) drawCircle(Color(0x457DAFD8), radius * 0.45f, Offset(pt.x, pt.y + 2f))
+        drawCircle(cloudBrush, radius * 0.44f, pt)
     }
-    drawCircle(brush = cloudBrush, radius = radius * 0.62f, center = center)
-    drawCircle(color = Color(0x70589AD0), radius = radius * 0.62f, center = center, style = Stroke(width = (radius * 0.06f).coerceAtLeast(1.2f)))
-    val paint = Paint().apply {
-        color = android.graphics.Color.rgb(41, 139, 214)
-        textAlign = Paint.Align.CENTER
-        textSize = radius * 1.15f
-        isAntiAlias = true
-        typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
+    drawCircle(cloudBrush, radius * 0.62f, center)
+    drawCircle(Color(0x70589AD0).copy(alpha = 0.44f * alpha), radius * 0.62f, center, style = Stroke(width = (radius * 0.06f).coerceAtLeast(1.2f)))
+    if (alpha >= 0.6f) {
+        val paint = Paint().apply {
+            color = android.graphics.Color.argb((255 * alpha).toInt(), 41, 139, 214)
+            textAlign = Paint.Align.CENTER
+            textSize = radius * 1.15f
+            isAntiAlias = true
+            typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
+        }
+        val baseline = center.y - (paint.descent() + paint.ascent()) / 2f
+        drawContext.canvas.nativeCanvas.drawText("?", center.x, baseline, paint)
     }
-    val baseline = center.y - (paint.descent() + paint.ascent()) / 2f
-    drawContext.canvas.nativeCanvas.drawText("?", center.x, baseline, paint)
 }
 
 fun DrawScope.drawVineLockOverlay(center: Offset, radius: Float, keyColor: FlowerColor) {
@@ -812,13 +825,9 @@ fun DrawScope.drawVineLockOverlay(center: Offset, radius: Float, keyColor: Flowe
         size = Size(lockR * 1.16f, lockR * 1.24f),
         style = Stroke(width = (lockR * 0.28f).coerceAtLeast(2.4f), cap = StrokeCap.Round),
     )
-    drawCircle(color = Color(0xFF1F2B23), radius = lockR + 2f, center = lockCenter)
-    drawCircle(
-        brush = Brush.radialGradient(listOf(keyColor.lightColor, keyColor.midColor, keyColor.darkColor), lockCenter, lockR * 1.35f),
-        radius = lockR,
-        center = lockCenter,
-    )
-    drawCircle(color = Color(0xEE1F2B23), radius = lockR * 0.21f, center = Offset(lockCenter.x, lockCenter.y - lockR * 0.10f))
+    drawCircle(Color(0xFF1F2B23), lockR + 2f, lockCenter)
+    drawCircle(Brush.radialGradient(listOf(keyColor.lightColor, keyColor.midColor, keyColor.darkColor), lockCenter, lockR * 1.35f), lockR, lockCenter)
+    drawCircle(Color(0xEE1F2B23), lockR * 0.21f, Offset(lockCenter.x, lockCenter.y - lockR * 0.10f))
     drawLine(Color(0xEE1F2B23), Offset(lockCenter.x, lockCenter.y), Offset(lockCenter.x, lockCenter.y + lockR * 0.36f), (lockR * 0.20f).coerceAtLeast(2f), StrokeCap.Round)
 }
 
@@ -831,11 +840,7 @@ fun DrawScope.drawHintArrow(start: Offset, end: Offset, phase: Float) {
         quadraticTo(midX, ctrlY, end.x, end.y)
     }
     drawPath(path, GoldGlow.copy(alpha = 0.45f), style = Stroke(width = 16f, cap = StrokeCap.Round))
-    drawPath(
-        path,
-        ValidGreenBorder,
-        style = Stroke(width = 6.5f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 14f), -phase * 52f)),
-    )
+    drawPath(path, ValidGreenBorder, style = Stroke(width = 6.5f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 14f), -phase * 52f)))
     val angle = kotlin.math.atan2((end.y - ctrlY).toDouble(), (end.x - midX).toDouble()).toFloat()
     val headLen = 20f
     val arrow = Path().apply {
@@ -862,10 +867,40 @@ fun DrawScope.drawSparkleBurst(
         val px = center.x + (dist * cos(a)).toFloat()
         val py = center.y + (dist * sin(a)).toFloat()
         val starR = (8f * (1f - progress * 0.6f)).coerceAtLeast(1.5f)
-        drawCircle(
-            color = if (i % 2 == 0) GoldGlow.copy(alpha = alpha) else color.copy(alpha = alpha),
-            radius = starR,
-            center = Offset(px, py),
-        )
+        drawCircle(if (i % 2 == 0) GoldGlow.copy(alpha = alpha) else color.copy(alpha = alpha), starR, Offset(px, py))
+    }
+}
+
+/**
+ * Drifting mini colored petals bursting outward from a flower drop connection point.
+ */
+fun DrawScope.drawLandingPetalBurst(
+    center: Offset,
+    progress: Float,
+    color: FlowerColor,
+    maxDistance: Float,
+    petalCount: Int = 6,
+) {
+    val alpha = (1f - progress * progress).coerceIn(0f, 1f)
+    if (alpha <= 0.02f) return
+    for (i in 0 until petalCount) {
+        val angleDeg = i * (360f / petalCount) + 18f
+        val angleRad = angleDeg * PI / 180.0
+        val dist = maxDistance * (0.28f + 0.82f * progress)
+        val driftDown = progress * progress * 34f
+        val px = center.x + (dist * cos(angleRad)).toFloat()
+        val py = center.y + (dist * sin(angleRad)).toFloat() + driftDown
+        val pw = (14f * (1f - progress * 0.35f)).coerceAtLeast(4f)
+        val ph = pw * 0.60f
+        withTransform({
+            translate(px, py)
+            rotate(angleDeg + progress * 140f, Offset.Zero)
+        }) {
+            drawOval(
+                color = if (i % 2 == 0) color.lightColor.copy(alpha = alpha) else color.midColor.copy(alpha = alpha),
+                topLeft = Offset(-pw / 2f, -ph / 2f),
+                size = Size(pw, ph),
+            )
+        }
     }
 }

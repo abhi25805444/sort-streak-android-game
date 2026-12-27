@@ -16,9 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -27,25 +26,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.model.PotKind
 import com.example.game.model.RIBBON_CAPACITY
-import com.example.game.ui.canvas.drawBraidedRope
 import com.example.game.ui.canvas.drawCheckmarkCircle
 import com.example.game.ui.canvas.drawFlowerBlossom
 import com.example.game.ui.canvas.drawFlowerNode
 import com.example.game.ui.canvas.drawHintArrow
+import com.example.game.ui.canvas.drawLandingPetalBurst
 import com.example.game.ui.canvas.drawMiniShelfPot
 import com.example.game.ui.canvas.drawRibbonPot
+import com.example.game.ui.canvas.drawSatinRibbon
 import com.example.game.ui.canvas.drawSparkleBurst
 import com.example.game.ui.canvas.drawVineLockOverlay
 import com.example.game.ui.canvas.drawWoodenRack
 import com.example.ui.theme.GoldGlow
+import com.example.ui.theme.GoldStar
 import com.example.ui.theme.MintHighlightFill
 import com.example.ui.theme.ValidGreenBorder
 import kotlin.math.PI
@@ -53,26 +55,37 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sin
 
-private data class DragGestureState(
-    val ribbonIndex: Int,
-    val startIndex: Int,
-    val pointerPos: Offset,
-    val velocityX: Float = 0f,
-)
-
 @Composable
 fun GameBoardCanvas(
     state: GameUiState,
-    onStartPickup: (ribbonIndex: Int, startIndex: Int) -> Boolean,
-    onTapFlowerOrRibbon: (ribbonIndex: Int, flowerIndex: Int?) -> Unit,
-    onAttemptDrop: (fromRibbon: Int, startIndex: Int, toRibbon: Int) -> Unit,
-    onCancelSelection: () -> Unit,
+    onStartDragging: (
+        sourceCol: Int,
+        startIndex: Int,
+        pointerId: Long,
+        startOffset: Offset,
+        currentOffset: Offset,
+        grabOffset: Offset,
+        hoveredCol: Int?,
+    ) -> Unit,
+    onUpdateDrag: (currentOffset: Offset, hoveredCol: Int?) -> Unit,
+    onFinishDrag: (targetCol: Int?) -> Unit,
+    onTapSelectFlower: (col: Int, startIndex: Int) -> Unit,
+    onAttemptDrop: (fromCol: Int, startIndex: Int, toCol: Int) -> Unit,
+    onCancelMove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val boardCd = stringResource(R.string.cd_game_board)
+    val density = LocalDensity.current
+    val dragThresholdPx = with(density) { 8.dp.toPx() }
 
-    var activeDrag by remember { mutableStateOf<DragGestureState?>(null) }
-    var lastBoardSize by remember { mutableStateOf(Size.Zero) }
+    // Always read freshest state & callbacks inside pointerInput(Unit) so gestures NEVER cancel mid-drag!
+    val latestState by rememberUpdatedState(state)
+    val latestStartDrag by rememberUpdatedState(onStartDragging)
+    val latestUpdateDrag by rememberUpdatedState(onUpdateDrag)
+    val latestFinishDrag by rememberUpdatedState(onFinishDrag)
+    val latestTapSelect by rememberUpdatedState(onTapSelectFlower)
+    val latestAttemptDrop by rememberUpdatedState(onAttemptDrop)
+    val latestCancelMove by rememberUpdatedState(onCancelMove)
 
     val infinite = rememberInfiniteTransition(label = "ribbon_pulse")
     val pulsePhase by infinite.animateFloat(
@@ -81,6 +94,15 @@ fun GameBoardCanvas(
         animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
         label = "pulse_phase",
     )
+
+    // Snappy landing spring bounce & mini-petal burst progress
+    val landingProgress = remember { Animatable(1f) }
+    LaunchedEffect(state.landingJuice?.id) {
+        if (state.landingJuice != null) {
+            landingProgress.snapTo(0f)
+            landingProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        }
+    }
 
     // Full Bloom flying pot upward animation
     val bloomAnimProgress = remember { Animatable(0f) }
@@ -93,7 +115,7 @@ fun GameBoardCanvas(
         }
     }
 
-    // Leftward slide shift + queued pot slide-in from right
+    // Sliding queue leftward shift + new pot slide-in from right
     val slideProgress = remember { Animatable(1f) }
     LaunchedEffect(state.slideShiftTrigger) {
         if (state.slideShiftTrigger > 0L) {
@@ -137,107 +159,157 @@ fun GameBoardCanvas(
             .semantics { contentDescription = boardCd }
             .testTag("game_board_canvas"),
     ) {
-        val ribbons = state.activeRibbons
-        val ribbonCount = ribbons.size.coerceAtLeast(1)
-
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(ribbons, state.selection, state.showVictoryModal, state.fullBloomAnim) {
-                    if (state.showVictoryModal || state.fullBloomAnim != null) return@pointerInput
-
+                // Single persistent pointerInput coroutine prevents mid-gesture cancellation & stuck drags!
+                .pointerInput(Unit) {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val downPos = down.position
-                        val w = size.width.toFloat()
-                        val h = size.height.toFloat()
-                        if (w <= 1f || h <= 1f || ribbons.isEmpty()) return@awaitEachGesture
-
-                        val metrics = computeBoardMetrics(w, h, ribbonCount)
-                        val tappedRibbon = ((downPos.x - metrics.rackLeft) / metrics.colWidth)
-                            .toInt()
-                            .coerceIn(0, ribbonCount - 1)
-                        val ribbon = ribbons[tappedRibbon]
-
-                        // Hit-test which flower index i was touched (checks bottom-to-top generously)
-                        var hitFlowerIndex: Int? = null
-                        for (i in ribbon.flowers.indices.reversed()) {
-                            val cy = metrics.firstSlotY + i * metrics.slotStep
-                            val dy = abs(downPos.y - cy)
-                            if (dy <= metrics.slotStep * 0.56f) {
-                                hitFlowerIndex = i
-                                break
+                        var isDraggingNow = false
+                        try {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val snap = latestState
+                            if (snap.showVictoryModal || snap.fullBloomAnim != null || snap.isLoading) {
+                                return@awaitEachGesture
                             }
-                        }
+                            val ribbons = snap.activeRibbons
+                            if (ribbons.isEmpty()) return@awaitEachGesture
 
-                        var dragged = false
-                        var dragStarted = false
-                        var totalDist = 0f
-                        var dragState: DragGestureState? = null
-                        val touchSlop = viewConfiguration.touchSlop
+                            val m = computeBoardMetrics(size.width.toFloat(), size.height.toFloat(), ribbons.size)
+                            val downPos = down.position
+                            val touchedCol = resolveColumnHit(downPos.x, m, ribbons.size)
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                break
+                            // Check if a flower exists at touch position
+                            val touchedFlowerIdx = if (touchedCol != null) {
+                                val colFlowers = ribbons[touchedCol].flowers
+                                var hit: Int? = null
+                                for (i in colFlowers.indices.reversed()) {
+                                    val cy = m.firstSlotY + i * m.slotStep
+                                    if (abs(downPos.y - cy) <= m.slotStep * 0.54f) {
+                                        hit = i
+                                        break
+                                    }
+                                }
+                                hit
+                            } else null
+
+                            val existingMove = snap.activeMove
+                            // 1. If a move is ALREADY selected and player taps a DIFFERENT column -> immediately drop!
+                            if (existingMove != null &&
+                                existingMove.mode == MoveMode.SELECTED &&
+                                touchedCol != null &&
+                                touchedCol != existingMove.sourceCol
+                            ) {
+                                // Wait for release quickly so accidental drags don't double-trigger
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) {
+                                        ch.consume()
+                                        latestAttemptDrop(existingMove.sourceCol, existingMove.startIndex, touchedCol)
+                                        break
+                                    }
+                                }
+                                return@awaitEachGesture
                             }
-                            val delta = change.positionChange()
-                            totalDist += hypot(delta.x, delta.y)
 
-                            if (!dragStarted && totalDist > touchSlop && hitFlowerIndex != null) {
-                                dragStarted = true
-                                val ok = onStartPickup(tappedRibbon, hitFlowerIndex)
-                                if (ok) {
-                                    dragged = true
-                                    dragState = DragGestureState(
-                                        ribbonIndex = tappedRibbon,
-                                        startIndex = hitFlowerIndex,
-                                        pointerPos = change.position,
-                                        velocityX = delta.x,
+                            // 2. Otherwise track pending press on a flower (supports both tap-to-select AND drag > 8dp)
+                            if (touchedCol == null || touchedFlowerIdx == null) {
+                                // Tapped empty area outside any flower
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) {
+                                        ch.consume()
+                                        if (existingMove?.mode == MoveMode.SELECTED) {
+                                            if (touchedCol != null && touchedCol != existingMove.sourceCol) {
+                                                latestAttemptDrop(existingMove.sourceCol, existingMove.startIndex, touchedCol)
+                                            } else {
+                                                latestCancelMove()
+                                            }
+                                        }
+                                        break
+                                    }
+                                }
+                                return@awaitEachGesture
+                            }
+
+                            // Compute exact flower center & grabOffset ONCE (no double-offset!)
+                            val flowerCenter = Offset(m.ropeX(touchedCol), m.firstSlotY + touchedFlowerIdx * m.slotStep)
+                            val grabOffset = downPos - flowerCenter
+
+                            var lastPos = downPos
+                            var canceled = false
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    canceled = true
+                                    break
+                                }
+                                lastPos = change.position
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+
+                                val dx = lastPos.x - downPos.x
+                                val dy = lastPos.y - downPos.y
+                                val dist = hypot(dx, dy)
+                                val hoverCol = if (lastPos.y in 0f..size.height.toFloat()) {
+                                    resolveColumnHit(lastPos.x, m, ribbons.size)
+                                } else null
+
+                                if (!isDraggingNow && dist > dragThresholdPx) {
+                                    isDraggingNow = true
+                                    latestStartDrag(
+                                        touchedCol,
+                                        touchedFlowerIdx,
+                                        down.id.value,
+                                        downPos,
+                                        lastPos,
+                                        grabOffset,
+                                        hoverCol,
                                     )
-                                    activeDrag = dragState
+                                    change.consume()
+                                } else if (isDraggingNow) {
+                                    latestUpdateDrag(lastPos, hoverCol)
                                     change.consume()
                                 }
-                            } else if (dragged && dragState != null) {
-                                dragState = dragState.copy(
-                                    pointerPos = change.position,
-                                    velocityX = delta.x.coerceIn(-25f, 25f),
-                                )
-                                activeDrag = dragState
-                                change.consume()
                             }
-                        }
 
-                        val finishedDrag = activeDrag
-                        activeDrag = null
-
-                        if (finishedDrag != null) {
-                            // Determine destination ribbon under finger release position
-                            val dropIdx = ((finishedDrag.pointerPos.x - metrics.rackLeft) / metrics.colWidth)
-                                .toInt()
-                                .coerceIn(0, ribbonCount - 1)
-                            if (dropIdx == finishedDrag.ribbonIndex) {
-                                onCancelSelection()
-                            } else {
-                                onAttemptDrop(finishedDrag.ribbonIndex, finishedDrag.startIndex, dropIdx)
+                            if (isDraggingNow) {
+                                if (canceled) {
+                                    latestCancelMove()
+                                } else {
+                                    val dropCol = if (lastPos.y in 0f..size.height.toFloat()) {
+                                        resolveColumnHit(lastPos.x, m, ribbons.size)
+                                    } else null
+                                    latestFinishDrag(dropCol)
+                                }
+                            } else if (!canceled) {
+                                // Release <= 8dp -> clean tap-to-select / toggle deselect!
+                                latestTapSelect(touchedCol, touchedFlowerIdx)
                             }
-                        } else if (!dragStarted) {
-                            // Clean tap fallback: select sub-chain or drop existing selection
-                            onTapFlowerOrRibbon(tappedRibbon, hitFlowerIndex)
+                        } finally {
+                            // Safety guarantee: never leave a stuck DRAGGING state on cancellation
+                            if (isDraggingNow && latestState.activeMove?.mode == MoveMode.DRAGGING) {
+                                latestCancelMove()
+                            }
                         }
                     }
                 },
         ) {
             val w = size.width
             val h = size.height
+            val ribbons = state.activeRibbons
             if (w <= 1f || h <= 1f || ribbons.isEmpty()) return@Canvas
-            if (lastBoardSize != size) lastBoardSize = size
 
+            val ribbonCount = ribbons.size
             val m = computeBoardMetrics(w, h, ribbonCount)
 
-            // Compute visual X offset for sliding queue transition
+            // Horizontal offset for sliding queue transition
             val sp = slideProgress.value
             fun ribbonDrawX(idx: Int): Float {
                 val baseX = m.ropeX(idx)
@@ -245,43 +317,52 @@ fun GameBoardCanvas(
                 val incomingIdx = state.incomingPotIndex
                 val shiftedFrom = state.shiftedFromIndex
                 return when {
-                    incomingIdx != null && idx == incomingIdx -> {
-                        // Slide new queued pot smoothly in from off-screen right!
-                        baseX + (1f - sp) * (m.colWidth * 1.65f + 80f)
-                    }
-                    shiftedFrom != null && idx >= shiftedFrom -> {
-                        // Shift existing pots smoothly leftward to fill cleared pot gap
-                        baseX + (1f - sp) * m.colWidth
-                    }
+                    incomingIdx != null && idx == incomingIdx -> baseX + (1f - sp) * (m.colWidth * 1.65f + 80f)
+                    shiftedFrom != null && idx >= shiftedFrom -> baseX + (1f - sp) * m.colWidth
                     else -> baseX
                 }
             }
 
-            // 1. Valid drop affordances: translucent mint-green highlight + dashed border + green checkmark!
-            val sel = state.selection
+            val ropeXs = List(ribbonCount) { i -> ribbonDrawX(i) }
+            val activeMove = state.activeMove
             val validTargets = state.validDropTargets
-            if (sel != null) {
-                ribbons.indices.forEach { rIdx ->
-                    val rx = ribbonDrawX(rIdx)
-                    val pillW = minOf(m.colWidth * 0.88f, m.flowerRadius * 2.48f)
-                    val pillTop = m.ropeTopY - m.eyeletRadius * 0.35f
-                    val pillBottom = m.ropeBottomY + m.ropeWidth * 2.1f
+            val hoveredCol = state.hoveredCol
 
-                    if (rIdx == sel.ribbonIndex) {
+            // Derived live sub-chain from source of truth (ZERO duplicate/ghost flower list!)
+            val liftedChain = if (activeMove != null && activeMove.sourceCol in ribbons.indices) {
+                val srcFlowers = ribbons[activeMove.sourceCol].flowers
+                if (activeMove.startIndex in srcFlowers.indices) {
+                    srcFlowers.slice(activeMove.startIndex until srcFlowers.size)
+                } else emptyList()
+            } else emptyList()
+
+            // 1. Valid Destination Pills & Active Hover Golden-Amber Glow (NO full outline around source column!)
+            if (activeMove != null) {
+                validTargets.forEach { targetIdx ->
+                    if (targetIdx !in ropeXs.indices) return@forEach
+                    val rx = ropeXs[targetIdx]
+                    val pillW = minOf(m.colWidth * 0.88f, m.flowerRadius * 2.48f)
+                    val pillTop = m.ropeTopY - m.eyeletRadius * 0.30f
+                    val pillBottom = m.ropeBottomY + m.ropeWidth * 2.0f
+                    val isHovered = activeMove.mode == MoveMode.DRAGGING && hoveredCol == targetIdx
+
+                    if (isHovered) {
+                        // Warm golden-amber hover glow
                         drawRoundRect(
-                            color = Color(0x16E8AA1E),
+                            color = Color(0x36FFC642),
                             topLeft = Offset(rx - pillW / 2f, pillTop),
                             size = Size(pillW, pillBottom - pillTop),
                             cornerRadius = CornerRadius(pillW * 0.32f, pillW * 0.32f),
                         )
                         drawRoundRect(
-                            color = Color(0xFFE0A214).copy(alpha = 0.72f),
+                            color = GoldStar,
                             topLeft = Offset(rx - pillW / 2f, pillTop),
                             size = Size(pillW, pillBottom - pillTop),
                             cornerRadius = CornerRadius(pillW * 0.32f, pillW * 0.32f),
-                            style = Stroke(width = 3.2f),
+                            style = Stroke(width = 4.2f),
                         )
-                    } else if (rIdx in validTargets) {
+                    } else {
+                        // Soft translucent mint-green valid target pill
                         drawRoundRect(
                             color = MintHighlightFill,
                             topLeft = Offset(rx - pillW / 2f, pillTop),
@@ -294,32 +375,32 @@ fun GameBoardCanvas(
                             size = Size(pillW, pillBottom - pillTop),
                             cornerRadius = CornerRadius(pillW * 0.32f, pillW * 0.32f),
                             style = Stroke(
-                                width = 3.5f,
+                                width = 3.2f,
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), pulsePhase * 28f),
                             ),
                         )
-                        // Checkmark indicator pill right below the wooden rack eyelet
-                        drawCheckmarkCircle(
-                            center = Offset(rx, m.ropeBottomY + m.ropeWidth * 0.5f),
-                            radius = (m.flowerRadius * 0.44f).coerceIn(11f, 18f),
-                        )
                     }
+
+                    // Crisp green checkmark beneath ribbon tip
+                    drawCheckmarkCircle(
+                        center = Offset(rx, m.ropeBottomY + m.ropeWidth * 1.45f),
+                        radius = (m.flowerRadius * 0.42f).coerceIn(11f, 17f),
+                    )
                 }
             }
 
-            // 2. Hanging braided jute ribbons
-            val ropeXs = List(ribbonCount) { i -> ribbonDrawX(i) }
+            // 2. Color-matched satin ribbons hanging beneath every pot
             ribbons.forEachIndexed { rIdx, slot ->
-                drawBraidedRope(
+                drawSatinRibbon(
                     x = ropeXs[rIdx],
                     topY = m.ropeTopY,
                     bottomY = m.ropeBottomY,
-                    ropeWidth = m.ropeWidth,
-                    isBuffer = slot.isWhiteBuffer,
+                    ribbonWidth = m.ropeWidth,
+                    targetColor = if (slot.kind == PotKind.WHITE_BUFFER) null else slot.targetColor,
                 )
             }
 
-            // 3. Carved wooden rack & brass eyelets
+            // 3. Thicker beveled light-oak wooden shelf & metallic eyelets
             drawWoodenRack(
                 left = m.rackLeft,
                 top = m.rackTop,
@@ -329,49 +410,67 @@ fun GameBoardCanvas(
                 eyeletRadius = m.eyeletRadius,
             )
 
-            // 4. Overhead ceramic pots sitting flush on the wooden rack
+            // 4. Scaled (~35% larger) ceramic flower pots sitting prominently above flowers
             val bloomAnim = state.fullBloomAnim
             val bloomP = bloomAnimProgress.value
             ribbons.forEachIndexed { rIdx, slot ->
                 val rx = ropeXs[rIdx]
                 if (bloomAnim != null && bloomAnim.ribbonIndex == rIdx) {
-                    // Pot bursting & flying up toward the top progress shelf!
                     val targetX = w * 0.5f
                     val targetY = -m.potHeight * 0.8f
                     val eased = bloomP * bloomP
-                    val fx = lerp(rx, targetX, eased)
-                    val fy = lerp(m.rackTop + 3f, targetY, eased)
                     drawMiniShelfPot(
-                        centerX = fx,
-                        bottomY = fy,
+                        centerX = lerp(rx, targetX, eased),
+                        bottomY = lerp(m.rackTop + 4f, targetY, eased),
                         potWidth = m.potWidth * (1f + 0.16f * sin(bloomP * PI.toFloat())),
                         potHeight = m.potHeight * (1f + 0.16f * sin(bloomP * PI.toFloat())),
                         color = bloomAnim.color,
                     )
-                    drawSparkleBurst(
-                        center = Offset(rx, m.rackTop - m.potHeight * 0.5f),
-                        progress = bloomP,
-                        color = bloomAnim.color.lightColor,
-                        maxRadius = m.potWidth * 1.45f,
-                        count = 14,
-                    )
+                    drawSparkleBurst(Offset(rx, m.rackTop - m.potHeight * 0.5f), bloomP, bloomAnim.color.lightColor, m.potWidth * 1.4f, 14)
                 } else {
-                    val matchingFillCount = if (slot.kind == PotKind.COLORED_TARGET && slot.targetColor != null) {
+                    val fillCount = if (slot.kind == PotKind.COLORED_TARGET && slot.targetColor != null) {
                         slot.flowers.takeWhile { it.color == slot.targetColor }.size
                     } else 0
                     drawRibbonPot(
                         centerX = rx,
-                        bottomY = m.rackTop + 3f,
+                        bottomY = m.rackTop + 4f,
                         potWidth = m.potWidth,
                         potHeight = m.potHeight,
                         slot = slot,
                         pulsePhase = pulsePhase,
-                        fillCount = matchingFillCount,
+                        fillCount = fillCount,
                     )
                 }
             }
 
-            // 5. Render stationary flowers hanging on every ribbon (excluding dragged tail)
+            // 5. Ghost preview outlines (alpha = 0.35f) in exact landing slots on hovered valid column
+            if (activeMove != null &&
+                activeMove.mode == MoveMode.DRAGGING &&
+                hoveredCol != null &&
+                hoveredCol in validTargets &&
+                hoveredCol in ribbons.indices
+            ) {
+                val dstStart = ribbons[hoveredCol].flowers.size
+                val rx = ropeXs[hoveredCol]
+                liftedChain.forEachIndexed { offsetIdx, ghostFlower ->
+                    val targetSlot = dstStart + offsetIdx
+                    if (targetSlot < RIBBON_CAPACITY) {
+                        drawFlowerNode(
+                            center = Offset(rx, m.firstSlotY + targetSlot * m.slotStep),
+                            radius = m.flowerRadius,
+                            flower = ghostFlower,
+                            isHighlighted = false,
+                            scaleMultiplier = 1f,
+                            alpha = 0.35f,
+                        )
+                    }
+                }
+            }
+
+            // 6. Stationary flowers on every ribbon (hiding index >= startIndex ONLY while DRAGGING)
+            val lp = landingProgress.value
+            val landing = state.landingJuice
+
             ribbons.forEachIndexed { rIdx, slot ->
                 val rx = ropeXs[rIdx]
                 val isBloomRibbon = bloomAnim != null && bloomAnim.ribbonIndex == rIdx
@@ -380,15 +479,15 @@ fun GameBoardCanvas(
                 } else 0f
 
                 slot.flowers.forEachIndexed { sIdx, flower ->
-                    val isBeingDragged = activeDrag != null &&
-                        activeDrag!!.ribbonIndex == rIdx &&
-                        sIdx >= activeDrag!!.startIndex
-                    if (isBeingDragged) return@forEachIndexed
+                    val hideBecauseDragging = activeMove != null &&
+                        activeMove.mode == MoveMode.DRAGGING &&
+                        activeMove.sourceCol == rIdx &&
+                        sIdx >= activeMove.startIndex
+                    if (hideBecauseDragging) return@forEachIndexed
 
                     val baseCenter = Offset(rx + shakeX, m.firstSlotY + sIdx * m.slotStep)
 
                     if (isBloomRibbon) {
-                        // Burst flowers upward into the pot!
                         val stagger = sIdx * 0.06f
                         val lt = ((bloomP - stagger) / (1f - stagger)).coerceIn(0f, 1f)
                         val fy = lerp(baseCenter.y, m.rackTop - m.potHeight * 0.5f, lt * lt)
@@ -399,25 +498,36 @@ fun GameBoardCanvas(
                             color = flower.color,
                         )
                     } else {
-                        val isClickSelected = activeDrag == null &&
-                            sel != null &&
-                            sel.ribbonIndex == rIdx &&
-                            sIdx >= sel.startIndex
-                        val liftY = if (isClickSelected) {
-                            -m.flowerRadius * (0.18f + 0.07f * sin(pulsePhase * 2f * PI.toFloat()))
+                        val isSelectedSubItem = activeMove != null &&
+                            activeMove.mode == MoveMode.SELECTED &&
+                            activeMove.sourceCol == rIdx &&
+                            sIdx >= activeMove.startIndex
+
+                        // Snappy spring-scale bounce on freshly landed flowers!
+                        val isLandedBounce = landing != null &&
+                            landing.targetCol == rIdx &&
+                            sIdx >= landing.landedStartIndex &&
+                            sIdx < landing.landedStartIndex + landing.landedCount &&
+                            lp < 1f
+                        val bounceScale = if (isLandedBounce) {
+                            1f + 0.18f * sin(lp * 2.5f * PI.toFloat()) * (1f - lp)
+                        } else 1f
+
+                        val liftY = if (isSelectedSubItem) {
+                            -m.flowerRadius * (0.16f + 0.05f * sin(pulsePhase * 2f * PI.toFloat()))
                         } else 0f
                         val revealPop = state.revealBursts.find { it.ribbonIndex == rIdx && it.slotIndex == sIdx }
                         val scale = when {
-                            isClickSelected -> 1.07f
+                            isSelectedSubItem -> 1.06f
                             revealPop != null -> 1f + 0.22f * sin(revealProgress.value * PI.toFloat())
-                            else -> 1f
+                            else -> bounceScale
                         }
 
                         drawFlowerNode(
                             center = Offset(baseCenter.x, baseCenter.y + liftY),
                             radius = m.flowerRadius,
                             flower = flower,
-                            isHighlighted = isClickSelected,
+                            isHighlighted = isSelectedSubItem,
                             pulsePhase = pulsePhase,
                             scaleMultiplier = scale,
                         )
@@ -425,23 +535,19 @@ fun GameBoardCanvas(
                 }
             }
 
-            // 6. Subtle link thread line connecting selected sub-chain flowers
-            if (activeDrag == null && sel != null && sel.ribbonIndex in ribbons.indices) {
-                val src = ribbons[sel.ribbonIndex]
-                if (sel.startIndex < src.flowers.lastIndex) {
-                    val rx = ropeXs[sel.ribbonIndex]
-                    val topY = m.firstSlotY + sel.startIndex * m.slotStep - m.flowerRadius * 0.18f
-                    val botY = m.firstSlotY + src.flowers.lastIndex * m.slotStep - m.flowerRadius * 0.18f
-                    drawLine(
-                        color = GoldGlow.copy(alpha = 0.85f),
-                        start = Offset(rx, topY),
-                        end = Offset(rx, botY),
-                        strokeWidth = 6f,
-                    )
-                }
+            // 7. Drifting colored mini-petals bursting from the connection point on valid drop!
+            if (landing != null && lp < 1f && landing.targetCol in ropeXs.indices) {
+                val origin = Offset(ropeXs[landing.targetCol], m.firstSlotY + landing.landedStartIndex * m.slotStep)
+                drawLandingPetalBurst(
+                    center = origin,
+                    progress = lp,
+                    color = landing.color,
+                    maxDistance = m.flowerRadius * 1.95f,
+                    petalCount = 6,
+                )
             }
 
-            // 7. Reveal sparkle bursts
+            // 8. Mystery reveal sparkles
             state.revealBursts.forEach { burst ->
                 if (burst.ribbonIndex in ropeXs.indices) {
                     drawSparkleBurst(
@@ -454,7 +560,7 @@ fun GameBoardCanvas(
                 }
             }
 
-            // 8. Lock breaking falling padlocks
+            // 9. Vine lock breaking drop
             state.lockBreakAnims.forEach { anim ->
                 if (anim.ribbonIndex in ropeXs.indices) {
                     val p = lockBreakProgress.value
@@ -470,9 +576,12 @@ fun GameBoardCanvas(
                 }
             }
 
-            // 9. Animated Hint trajectory arrow
+            // 10. Animated Hint dotted trajectory arrow (only when not actively dragging)
             state.activeHint?.let { hint ->
-                if (activeDrag == null && hint.fromRibbon in ropeXs.indices && hint.toRibbon in ropeXs.indices) {
+                if (activeMove?.mode != MoveMode.DRAGGING &&
+                    hint.fromRibbon in ropeXs.indices &&
+                    hint.toRibbon in ropeXs.indices
+                ) {
                     val startPt = Offset(ropeXs[hint.fromRibbon], m.firstSlotY + hint.fromIndex * m.slotStep)
                     val dstSize = ribbons[hint.toRibbon].flowers.size.coerceAtMost(RIBBON_CAPACITY - 1)
                     val endPt = Offset(ropeXs[hint.toRibbon], m.firstSlotY + dstSize * m.slotStep)
@@ -480,39 +589,30 @@ fun GameBoardCanvas(
                 }
             }
 
-            // 10. Render live dragged Spider-Solitaire sub-chain right under the player's finger!
-            activeDrag?.let { drag ->
-                if (drag.ribbonIndex in ribbons.indices) {
-                    val tail = ribbons[drag.ribbonIndex].flowers.drop(drag.startIndex)
-                    val sway = (drag.velocityX * 0.85f).coerceIn(-16f, 16f)
+            // 11. EXACT 1:1 Pointer-Tracked Dragged Sub-Chain (anchored strictly at currentOffset - grabOffset!)
+            if (activeMove != null && activeMove.mode == MoveMode.DRAGGING && liftedChain.isNotEmpty()) {
+                val anchor = activeMove.currentOffset - activeMove.grabOffset
 
-                    // Linked ribbon cord running through the dragged tail
-                    if (tail.size > 1) {
-                        drawLine(
-                            color = GoldGlow.copy(alpha = 0.8f),
-                            start = drag.pointerPos,
-                            end = Offset(
-                                drag.pointerPos.x - sway * (tail.size - 1) * 0.3f,
-                                drag.pointerPos.y + (tail.size - 1) * m.slotStep * 0.92f,
-                            ),
-                            strokeWidth = 7f,
-                        )
-                    }
+                // Subtle golden cord visually binding the linked sub-chain
+                if (liftedChain.size > 1) {
+                    drawLine(
+                        color = GoldGlow.copy(alpha = 0.85f),
+                        start = anchor,
+                        end = Offset(anchor.x, anchor.y + (liftedChain.size - 1) * m.slotStep),
+                        strokeWidth = 6.5f,
+                    )
+                }
 
-                    tail.forEachIndexed { idx, flower ->
-                        val itemOffset = Offset(
-                            x = drag.pointerPos.x - sway * idx * 0.28f,
-                            y = drag.pointerPos.y + idx * m.slotStep * 0.92f,
-                        )
-                        drawFlowerNode(
-                            center = itemOffset,
-                            radius = m.flowerRadius,
-                            flower = flower,
-                            isHighlighted = idx == 0,
-                            pulsePhase = pulsePhase,
-                            scaleMultiplier = 1.12f,
-                        )
-                    }
+                liftedChain.forEachIndexed { idx, flower ->
+                    val itemPos = Offset(anchor.x, anchor.y + idx * m.slotStep)
+                    drawFlowerNode(
+                        center = itemPos,
+                        radius = m.flowerRadius,
+                        flower = flower,
+                        isHighlighted = true,
+                        pulsePhase = pulsePhase,
+                        scaleMultiplier = 1.06f,
+                    )
                 }
             }
         }
@@ -538,23 +638,37 @@ private data class BoardMetrics(
     fun ropeX(idx: Int): Float = rackLeft + colWidth * (idx + 0.5f)
 }
 
+/**
+ * Generous full-column horizontal hit zone covering column width plus half-gap on each side.
+ */
+private fun resolveColumnHit(x: Float, m: BoardMetrics, ribbonCount: Int): Int? {
+    if (ribbonCount <= 0) return null
+    val leftBound = m.rackLeft - m.colWidth * 0.45f
+    val rightBound = m.rackLeft + m.rackWidth + m.colWidth * 0.45f
+    if (x < leftBound || x > rightBound) return null
+    return ((x - m.rackLeft) / m.colWidth).toInt().coerceIn(0, ribbonCount - 1)
+}
+
 private fun computeBoardMetrics(w: Float, h: Float, ribbonCount: Int): BoardMetrics {
     val horizontalPad = w * 0.04f
     val rackWidth = w - horizontalPad * 2f
-    val rackHeight = (h * 0.040f).coerceIn(18f, 34f)
-    val rackTop = (h * 0.175f).coerceIn(h * 0.145f, h * 0.20f)
-    val eyeletRadius = (rackHeight * 0.38f).coerceIn(6f, 12f)
+    // Thicker beveled light-oak wooden shelf
+    val rackHeight = (h * 0.050f).coerceIn(22f, 40f)
+    // Spacious headroom above shelf so ~35% larger ceramic pots sit prominently
+    val rackTop = (h * 0.215f).coerceIn(h * 0.185f, h * 0.24f)
+    val eyeletRadius = (rackHeight * 0.34f).coerceIn(7f, 13f)
     val colWidth = rackWidth / ribbonCount.coerceAtLeast(1)
-    val ropeTopY = rackTop + rackHeight + eyeletRadius * 0.72f
-    val ropeBottomMargin = (h * 0.068f).coerceIn(26f, 52f)
+    val ropeTopY = rackTop + rackHeight + eyeletRadius * 0.65f
+    val ropeBottomMargin = (h * 0.072f).coerceIn(28f, 54f)
     val ropeBottomY = (h - ropeBottomMargin).coerceAtLeast(ropeTopY + 140f)
     val ropeLen = ropeBottomY - ropeTopY
-    val slotStep = (ropeLen - h * 0.032f) / (RIBBON_CAPACITY + 0.22f)
-    val firstSlotY = ropeTopY + slotStep * 0.66f
+    val slotStep = (ropeLen - h * 0.030f) / (RIBBON_CAPACITY + 0.24f)
+    val firstSlotY = ropeTopY + slotStep * 0.64f
     val flowerRadius = minOf(colWidth * 0.37f, slotStep * 0.44f).coerceAtLeast(16f)
-    val ropeWidth = (flowerRadius * 0.22f).coerceIn(6.5f, 13f)
-    val potWidth = minOf(colWidth * 0.72f, rackTop * 0.66f).coerceIn(44f, 84f)
-    val potHeight = (potWidth * 0.74f).coerceIn(36f, 64f)
+    val ropeWidth = (flowerRadius * 0.24f).coerceIn(8f, 15f)
+    // ~35% larger ceramic pots sitting prominently on top of the light-oak shelf
+    val potWidth = minOf(colWidth * 0.88f, rackTop * 0.82f).coerceIn(58f, 108f)
+    val potHeight = (potWidth * 0.72f).coerceIn(44f, 78f)
 
     return BoardMetrics(
         rackLeft = horizontalPad,
