@@ -6,6 +6,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.game.model.CHEST_BONUS_COINS
+import com.example.game.model.CHEST_INTERVAL_LEVELS
+import com.example.game.model.LEVEL_WIN_COINS
+import com.example.game.model.MOSAIC_TILE_COUNT
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -17,9 +21,22 @@ data class SavedProgress(
     val highestUnlockedLevel: Int = 1,
     val currentStreak: Int = 0,
     val bestStreak: Int = 0,
+    val coins: Int = 100,
+    val mosaicTilesUnlocked: Int = 0,
+    val lastSeenMosaicTiles: Int = 0,
+    val levelsCompletedTotal: Int = 0,
     val soundEnabled: Boolean = true,
+    val vibrationEnabled: Boolean = true,
     val lastDailyCompletedDate: String = "",
-    val levelStars: Map<Int, Int> = emptyMap(),
+)
+
+data class WinRewardResult(
+    val newStreak: Int,
+    val coinsEarned: Int,
+    val totalCoins: Int,
+    val chestUnlocked: Boolean,
+    val newChestProgress: Int,
+    val newMosaicTiles: Int,
 )
 
 class GamePreferences(private val context: Context) {
@@ -29,9 +46,13 @@ class GamePreferences(private val context: Context) {
         val HIGHEST_LEVEL = intPreferencesKey("highest_unlocked_level")
         val CURRENT_STREAK = intPreferencesKey("current_streak")
         val BEST_STREAK = intPreferencesKey("best_streak")
+        val COINS = intPreferencesKey("coins")
+        val MOSAIC_TILES = intPreferencesKey("mosaic_tiles_unlocked")
+        val LAST_SEEN_MOSAIC = intPreferencesKey("last_seen_mosaic_tiles")
+        val LEVELS_COMPLETED_TOTAL = intPreferencesKey("levels_completed_total")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val DAILY_COMPLETED_DATE = stringPreferencesKey("daily_completed_date")
-        val LEVEL_STARS = stringPreferencesKey("level_stars_map")
     }
 
     val progressFlow: Flow<SavedProgress> = context.sortStreakDataStore.data.map { prefs ->
@@ -40,9 +61,13 @@ class GamePreferences(private val context: Context) {
             highestUnlockedLevel = prefs[Keys.HIGHEST_LEVEL] ?: 1,
             currentStreak = prefs[Keys.CURRENT_STREAK] ?: 0,
             bestStreak = prefs[Keys.BEST_STREAK] ?: 0,
+            coins = prefs[Keys.COINS] ?: 100,
+            mosaicTilesUnlocked = (prefs[Keys.MOSAIC_TILES] ?: 0).coerceIn(0, MOSAIC_TILE_COUNT),
+            lastSeenMosaicTiles = (prefs[Keys.LAST_SEEN_MOSAIC] ?: 0).coerceIn(0, MOSAIC_TILE_COUNT),
+            levelsCompletedTotal = prefs[Keys.LEVELS_COMPLETED_TOTAL] ?: 0,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
+            vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
             lastDailyCompletedDate = prefs[Keys.DAILY_COMPLETED_DATE] ?: "",
-            levelStars = parseStarsMap(prefs[Keys.LEVEL_STARS].orEmpty()),
         )
     }
 
@@ -52,13 +77,21 @@ class GamePreferences(private val context: Context) {
         context.sortStreakDataStore.edit { it[Keys.SOUND_ENABLED] = enabled }
     }
 
+    suspend fun saveVibrationEnabled(enabled: Boolean) {
+        context.sortStreakDataStore.edit { it[Keys.VIBRATION_ENABLED] = enabled }
+    }
+
     suspend fun saveCurrentLevel(level: Int) {
         context.sortStreakDataStore.edit { prefs ->
             prefs[Keys.CURRENT_LEVEL] = level
             val highest = prefs[Keys.HIGHEST_LEVEL] ?: 1
-            if (level > highest) {
-                prefs[Keys.HIGHEST_LEVEL] = level
-            }
+            if (level > highest) prefs[Keys.HIGHEST_LEVEL] = level
+        }
+    }
+
+    suspend fun markMosaicTilesSeen(seenCount: Int) {
+        context.sortStreakDataStore.edit { prefs ->
+            prefs[Keys.LAST_SEEN_MOSAIC] = seenCount.coerceIn(0, MOSAIC_TILE_COUNT)
         }
     }
 
@@ -66,56 +99,65 @@ class GamePreferences(private val context: Context) {
         context.sortStreakDataStore.edit { it[Keys.CURRENT_STREAK] = 0 }
     }
 
+    suspend fun resetAllProgress() {
+        context.sortStreakDataStore.edit { prefs ->
+            prefs[Keys.CURRENT_LEVEL] = 1
+            prefs[Keys.HIGHEST_LEVEL] = 1
+            prefs[Keys.CURRENT_STREAK] = 0
+            prefs[Keys.BEST_STREAK] = 0
+            prefs[Keys.COINS] = 100
+            prefs[Keys.MOSAIC_TILES] = 0
+            prefs[Keys.LAST_SEEN_MOSAIC] = 0
+            prefs[Keys.LEVELS_COMPLETED_TOTAL] = 0
+            prefs[Keys.DAILY_COMPLETED_DATE] = ""
+        }
+    }
+
     suspend fun recordLevelWin(
         levelNumber: Int,
-        starsEarned: Int,
         isDaily: Boolean,
         dailyDateKey: String?,
-    ): Int {
-        var newStreak = 0
+    ): WinRewardResult {
+        var result = WinRewardResult(1, LEVEL_WIN_COINS, 125, false, 1, 1)
         context.sortStreakDataStore.edit { prefs ->
             val prevStreak = prefs[Keys.CURRENT_STREAK] ?: 0
-            newStreak = prevStreak + 1
+            val newStreak = prevStreak + 1
             prefs[Keys.CURRENT_STREAK] = newStreak
             val prevBest = prefs[Keys.BEST_STREAK] ?: 0
-            if (newStreak > prevBest) {
-                prefs[Keys.BEST_STREAK] = newStreak
-            }
+            if (newStreak > prevBest) prefs[Keys.BEST_STREAK] = newStreak
+
+            val prevCompleted = prefs[Keys.LEVELS_COMPLETED_TOTAL] ?: 0
+            val newCompleted = prevCompleted + 1
+            prefs[Keys.LEVELS_COMPLETED_TOTAL] = newCompleted
+
+            val chestUnlocked = (newCompleted % CHEST_INTERVAL_LEVELS == 0)
+            val earnedCoins = LEVEL_WIN_COINS + (if (chestUnlocked) CHEST_BONUS_COINS else 0)
+            val newCoins = (prefs[Keys.COINS] ?: 100) + earnedCoins
+            prefs[Keys.COINS] = newCoins
+
+            val prevTiles = prefs[Keys.MOSAIC_TILES] ?: 0
+            val newTiles = (prevTiles + 1).coerceAtMost(MOSAIC_TILE_COUNT)
+            prefs[Keys.MOSAIC_TILES] = newTiles
+
             if (isDaily && !dailyDateKey.isNullOrBlank()) {
                 prefs[Keys.DAILY_COMPLETED_DATE] = dailyDateKey
             } else {
-                val map = parseStarsMap(prefs[Keys.LEVEL_STARS].orEmpty()).toMutableMap()
-                val prevStars = map[levelNumber] ?: 0
-                if (starsEarned > prevStars) {
-                    map[levelNumber] = starsEarned
-                }
-                prefs[Keys.LEVEL_STARS] = serializeStarsMap(map)
                 val nextLevel = levelNumber + 1
+                prefs[Keys.CURRENT_LEVEL] = nextLevel
                 val highest = prefs[Keys.HIGHEST_LEVEL] ?: 1
-                if (nextLevel > highest) {
-                    prefs[Keys.HIGHEST_LEVEL] = nextLevel
-                }
+                if (nextLevel > highest) prefs[Keys.HIGHEST_LEVEL] = nextLevel
             }
-        }
-        return newStreak
-    }
 
-    private fun parseStarsMap(raw: String): Map<Int, Int> {
-        if (raw.isBlank()) return emptyMap()
-        val result = mutableMapOf<Int, Int>()
-        raw.split(",").forEach { entry ->
-            val parts = entry.split(":")
-            if (parts.size == 2) {
-                val lvl = parts[0].toIntOrNull()
-                val stars = parts[1].toIntOrNull()
-                if (lvl != null && stars != null) {
-                    result[lvl] = stars
-                }
-            }
+            val chestProgress = if (chestUnlocked) CHEST_INTERVAL_LEVELS else (newCompleted % CHEST_INTERVAL_LEVELS)
+            result = WinRewardResult(
+                newStreak = newStreak,
+                coinsEarned = earnedCoins,
+                totalCoins = newCoins,
+                chestUnlocked = chestUnlocked,
+                newChestProgress = chestProgress,
+                newMosaicTiles = newTiles,
+            )
         }
         return result
     }
-
-    private fun serializeStarsMap(map: Map<Int, Int>): String =
-        map.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
 }

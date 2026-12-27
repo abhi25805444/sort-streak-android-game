@@ -1,11 +1,14 @@
 package com.example
 
 import com.example.game.generator.LevelGenerator
+import com.example.game.model.DropValidationResult
 import com.example.game.model.Flower
 import com.example.game.model.FlowerColor
-import com.example.game.model.RopeState
-import com.example.game.model.calculateStars
-import com.example.game.model.isMoveValid
+import com.example.game.model.PotKind
+import com.example.game.model.RIBBON_CAPACITY
+import com.example.game.model.RibbonSlot
+import com.example.game.model.fullBloomBannerText
+import com.example.game.model.validateSubChainDrop
 import com.example.game.solver.AStarSolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,47 +19,87 @@ import org.junit.Test
 class SolverAndGeneratorTest {
 
     @Test
-    fun levelOneSolvesInExactlyFiveMoves() {
-        val level1 = LevelGenerator.generateLevel(1)
-        assertEquals(3, level1.colors.size)
-        assertEquals(4, level1.initialRopes.size)
-        assertEquals(5, level1.parMoves)
-        assertEquals(0, level1.mysteryCount)
-        assertEquals(0, level1.lockCount)
-
-        val solution = AStarSolver.solve(level1.initialRopes, maxNodes = 10000, heuristicWeight = 1.0f)
-        assertNotNull("Level 1 must be solvable", solution)
-        assertEquals("Level 1 optimal moves should be 5", 5, solution!!.size)
+    fun allEightFlowerSpeciesAreDefined() {
+        assertEquals(8, FlowerColor.entries.size)
+        assertEquals(6, RIBBON_CAPACITY)
     }
 
     @Test
-    fun levelsOneThroughTenAndDailyAreSolvable() {
+    fun mixedSubChainDropValidationEnforcesSpiderRules() {
+        val whiteBuffer = RibbonSlot(1, PotKind.WHITE_BUFFER, null, emptyList())
+        val mixedSource = RibbonSlot(
+            2,
+            PotKind.COLORED_TARGET,
+            FlowerColor.PINK,
+            listOf(
+                Flower(1, FlowerColor.LIGHT_BLUE),
+                Flower(2, FlowerColor.PINK),
+                Flower(3, FlowerColor.YELLOW), // mixed tail starting at index 1 has head PINK!
+            ),
+        )
+        val pinkTarget = RibbonSlot(
+            3,
+            PotKind.COLORED_TARGET,
+            FlowerColor.PINK,
+            listOf(
+                Flower(4, FlowerColor.PINK),
+                Flower(5, FlowerColor.PINK),
+                Flower(6, FlowerColor.PINK),
+                Flower(7, FlowerColor.PINK),
+                Flower(8, FlowerColor.PINK), // size = 5 -> adding 2 exceeds capacity 6!
+            ),
+        )
+        val greenTarget = RibbonSlot(
+            4,
+            PotKind.COLORED_TARGET,
+            FlowerColor.GREEN,
+            listOf(Flower(9, FlowerColor.GREEN)),
+        )
+        val ribbons = listOf(whiteBuffer, mixedSource, pinkTarget, greenTarget)
+
+        // Dropping mixed sub-chain [PINK, YELLOW] onto EMPTY White Buffer is ALWAYS valid
+        assertEquals(DropValidationResult.VALID, validateSubChainDrop(ribbons, 1, 1, 0))
+        // Dropping [PINK, YELLOW] onto PINK ribbon with size 5 -> 5 + 2 = 7 > 6 -> CAPACITY_EXCEEDED
+        assertEquals(DropValidationResult.CAPACITY_EXCEEDED, validateSubChainDrop(ribbons, 1, 1, 2))
+        // Dropping [PINK, YELLOW] onto GREEN bottom -> COLOR_MISMATCH
+        assertEquals(DropValidationResult.COLOR_MISMATCH, validateSubChainDrop(ribbons, 1, 1, 3))
+        // Dropping single [YELLOW] onto empty White Buffer -> VALID
+        assertEquals(DropValidationResult.VALID, validateSubChainDrop(ribbons, 1, 2, 0))
+    }
+
+    @Test
+    fun whiteBufferNeverTriggersFullBloomEvenWithSixMatching() {
+        val sixPink = List(6) { i -> Flower(i.toLong(), FlowerColor.PINK) }
+        val buffer = RibbonSlot(1, PotKind.WHITE_BUFFER, null, sixPink)
+        val target = RibbonSlot(2, PotKind.COLORED_TARGET, FlowerColor.PINK, sixPink)
+        val wrongTarget = RibbonSlot(3, PotKind.COLORED_TARGET, FlowerColor.YELLOW, sixPink)
+
+        assertFalse(buffer.isFullBloom())
+        assertTrue(target.isFullBloom())
+        assertFalse(wrongTarget.isFullBloom())
+    }
+
+    @Test
+    fun generatedLevelsHaveExactSixFlowersPerColorAndInitialHint() {
         for (lvl in 1..10) {
             val puzzle = LevelGenerator.generateLevel(lvl)
-            val sol = AStarSolver.solve(puzzle.initialRopes, maxNodes = 40000, heuristicWeight = 2.0f)
-            assertNotNull("Level $lvl must have a valid A* solution", sol)
-            assertTrue("Level $lvl solution must be non-empty", sol!!.isNotEmpty())
+            val allFlowers = (puzzle.initialActiveRibbons + puzzle.queuedPots).flatMap { it.flowers }
+            val counts = allFlowers.groupingBy { it.color }.eachCount()
+
+            puzzle.allTargetColors.forEach { color ->
+                assertEquals("Level $lvl color $color must appear exactly 6 times", 6, counts[color])
+            }
+            assertEquals(puzzle.allTargetColors.size, puzzle.totalTargetPots)
+            assertNotNull("Level $lvl must expose a valid Spider sub-chain hint", AStarSolver.findBestHint(puzzle.initialActiveRibbons))
         }
-        val daily = LevelGenerator.generateDailyLevel("2026-12-27")
-        val dailySol = AStarSolver.solve(daily.initialRopes, maxNodes = 40000, heuristicWeight = 2.0f)
-        assertNotNull("Daily puzzle must have a valid A* solution", dailySol)
     }
 
     @Test
-    fun lockedFlowerCannotBeMoved() {
-        val ropes = listOf(
-            RopeState(listOf(Flower(1, FlowerColor.GOLD, lockKeyColor = FlowerColor.CORAL))),
-            RopeState(emptyList()),
-        )
-        assertFalse(isMoveValid(ropes, 0, 1))
-    }
-
-    @Test
-    fun starRatingFollowsParBudget() {
-        assertEquals(3, calculateStars(moves = 10, parMoves = 10))
-        assertEquals(3, calculateStars(moves = 8, parMoves = 10))
-        assertEquals(2, calculateStars(moves = 11, parMoves = 10))
-        assertEquals(2, calculateStars(moves = 14, parMoves = 10))
-        assertEquals(1, calculateStars(moves = 15, parMoves = 10))
+    fun escalatingFullBloomBannersMatchSpec() {
+        assertEquals("Full Bloom", fullBloomBannerText(1))
+        assertEquals("Nice!", fullBloomBannerText(2))
+        assertEquals("Great!", fullBloomBannerText(3))
+        assertEquals("Excellent!", fullBloomBannerText(4))
+        assertEquals("Amazing!", fullBloomBannerText(5))
     }
 }

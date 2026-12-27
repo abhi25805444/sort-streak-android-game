@@ -1,300 +1,160 @@
 package com.example.game.solver
 
+import com.example.game.model.DropValidationResult
 import com.example.game.model.FlowerColor
-import com.example.game.model.HintMove
-import com.example.game.model.ROPE_CAPACITY
-import com.example.game.model.RopeState
-import java.util.PriorityQueue
+import com.example.game.model.HintSubChainMove
+import com.example.game.model.PotKind
+import com.example.game.model.RIBBON_CAPACITY
+import com.example.game.model.RibbonSlot
+import com.example.game.model.canPickupSubChain
+import com.example.game.model.validateSubChainDrop
 
 /**
- * Fast canonical A* solver supporting hanging-rope single-flower moves,
- * auto-harvesting 5-of-a-kind ropes, and Key Pot vine lock breaking.
+ * Smart Spider-Solitaire sub-chain hint engine for CAPACITY = 6 ribbons.
+ * Evaluates all legal tail sub-chain transfers (including mixed-color tails)
+ * and selects the move with highest tactical value toward blooming target pots.
  */
 object AStarSolver {
 
-    private data class SolverNode(
-        val ropes: Array<ByteArray>,
-        val bloomedMask: Int,
-        val g: Int,
-        val h: Int,
-        val parent: SolverNode?,
-        val moveFrom: Int,
-        val moveTo: Int,
-        val weight: Float,
-    ) : Comparable<SolverNode> {
-        val f: Float get() = g + h * weight
+    fun findBestHint(ribbons: List<RibbonSlot>): HintSubChainMove? {
+        var bestMove: HintSubChainMove? = null
+        var bestScore = Int.MIN_VALUE
 
-        override fun compareTo(other: SolverNode): Int {
-            val cmp = this.f.compareTo(other.f)
-            if (cmp != 0) return cmp
-            return this.h.compareTo(other.h)
-        }
-    }
+        for (from in ribbons.indices) {
+            val src = ribbons[from]
+            if (src.isEmpty) continue
 
-    private fun pack(color: FlowerColor, lockKey: FlowerColor?): Byte {
-        val lockPart = if (lockKey == null) 0 else (lockKey.ordinal + 1)
-        return ((lockPart shl 3) or (color.ordinal and 0x7)).toByte()
-    }
+            // Consider picking up any valid tail starting at startIndex
+            for (startIndex in src.flowers.indices) {
+                if (!canPickupSubChain(src, startIndex)) continue
 
-    private fun colorOf(packed: Byte): Int = packed.toInt() and 0x7
-    private fun lockOf(packed: Byte): Int = (packed.toInt() ushr 3) and 0x7 // 0 = unlocked, 1..6 = color + 1
+                val subChain = src.flowers.subList(startIndex, src.flowers.size)
+                val headColor = subChain.first().color
+                val isFullSubMatching = subChain.all { it.color == headColor }
+                val prevMatchesHead = startIndex > 0 && src.flowers[startIndex - 1].color == headColor
 
-    private fun isSolved(ropes: Array<ByteArray>): Boolean {
-        for (r in ropes) {
-            if (r.isNotEmpty()) return false
-        }
-        return true
-    }
-
-    private fun heuristic(ropes: Array<ByteArray>): Int {
-        var misplaced = 0
-        var unbloomedRopes = 0
-        var colorCountMask = 0
-        val seenColorsInRopes = IntArray(6)
-
-        for (r in ropes) {
-            if (r.isEmpty()) continue
-            unbloomedRopes++
-            val baseColor = colorOf(r[0])
-            colorCountMask = colorCountMask or (1 shl baseColor)
-            var prefixSolid = true
-            for (i in r.indices) {
-                val c = colorOf(r[i])
-                val locked = lockOf(r[i]) != 0
-                colorCountMask = colorCountMask or (1 shl c)
-                if (i == 0) {
-                    if (locked) {
-                        misplaced += 1
-                    }
-                    seenColorsInRopes[c]++
-                } else {
-                    val prevC = colorOf(r[i - 1])
-                    if (prefixSolid && c == baseColor && !locked) {
-                        // anchored good run
-                    } else {
-                        prefixSolid = false
-                        misplaced++
-                        if (c != prevC) misplaced++
-                    }
-                    if (locked) misplaced++
-                    seenColorsInRopes[c]++
-                }
-            }
-        }
-        return misplaced + unbloomedRopes
-    }
-
-    private fun canonicalKey(ropes: Array<ByteArray>, bloomedMask: Int): String {
-        val parts = ArrayList<String>(ropes.size)
-        for (r in ropes) {
-            if (r.isEmpty()) continue
-            val sb = StringBuilder(r.size * 2)
-            for (b in r) {
-                sb.append((b.toInt() and 0xFF).toChar())
-            }
-            parts.add(sb.toString())
-        }
-        parts.sort()
-        val key = StringBuilder(64)
-        key.append(bloomedMask.toChar())
-        for (p in parts) {
-            key.append('|').append(p)
-        }
-        return key.toString()
-    }
-
-    private fun applyMove(
-        ropes: Array<ByteArray>,
-        bloomedMask: Int,
-        from: Int,
-        to: Int,
-    ): Pair<Array<ByteArray>, Int> {
-        val nextRopes = Array(ropes.size) { idx ->
-            when (idx) {
-                from -> ropes[from].copyOf(ropes[from].size - 1)
-                to -> {
-                    val dst = ropes[to]
-                    val expanded = dst.copyOf(dst.size + 1)
-                    expanded[dst.size] = ropes[from].last()
-                    expanded
-                }
-                else -> ropes[idx]
-            }
-        }
-        var nextMask = bloomedMask
-        var changed = true
-        while (changed) {
-            changed = false
-            for (i in nextRopes.indices) {
-                val r = nextRopes[i]
-                if (r.size == ROPE_CAPACITY) {
-                    val c0 = colorOf(r[0])
-                    var allMatchAndUnlocked = true
-                    for (b in r) {
-                        if (colorOf(b) != c0 || lockOf(b) != 0) {
-                            allMatchAndUnlocked = false
-                            break
-                        }
-                    }
-                    if (allMatchAndUnlocked) {
-                        nextRopes[i] = ByteArray(0)
-                        nextMask = nextMask or (1 shl c0)
-                        val keyTarget = c0 + 1
-                        // Unlock all flowers locked by key color c0
-                        for (j in nextRopes.indices) {
-                            val rr = nextRopes[j]
-                            if (rr.isEmpty()) continue
-                            var modified = false
-                            for (k in rr.indices) {
-                                if (lockOf(rr[k]) == keyTarget) {
-                                    if (!modified) {
-                                        nextRopes[j] = rr.copyOf()
-                                        modified = true
-                                    }
-                                    nextRopes[j][k] = colorOf(rr[k]).toByte()
-                                }
-                            }
-                        }
-                        changed = true
-                    }
-                }
-            }
-        }
-        return nextRopes to nextMask
-    }
-
-    /**
-     * Attempts to find a valid sequence of moves solving the given [ropes].
-     * Returns null if no solution is found within [maxNodes].
-     */
-    fun solve(
-        ropes: List<RopeState>,
-        alreadyBloomed: Set<FlowerColor> = emptySet(),
-        maxNodes: Int = 25000,
-        heuristicWeight: Float = 1.6f,
-    ): List<HintMove>? {
-        val initial = Array(ropes.size) { i ->
-            val fl = ropes[i].flowers
-            ByteArray(fl.size) { j -> pack(fl[j].color, fl[j].lockKeyColor) }
-        }
-        var initMask = 0
-        for (c in alreadyBloomed) {
-            initMask = initMask or (1 shl c.ordinal)
-        }
-        if (isSolved(initial)) return emptyList()
-
-        val pq = PriorityQueue<SolverNode>()
-        val bestG = HashMap<String, Int>(1024)
-        val startNode = SolverNode(
-            ropes = initial,
-            bloomedMask = initMask,
-            g = 0,
-            h = heuristic(initial),
-            parent = null,
-            moveFrom = -1,
-            moveTo = -1,
-            weight = heuristicWeight,
-        )
-        pq.add(startNode)
-        bestG[canonicalKey(initial, initMask)] = 0
-
-        var expanded = 0
-        while (pq.isNotEmpty() && expanded < maxNodes) {
-            val cur = pq.poll() ?: break
-            expanded++
-
-            if (isSolved(cur.ropes)) {
-                return reconstructPath(cur)
-            }
-
-            val curKey = canonicalKey(cur.ropes, cur.bloomedMask)
-            val recorded = bestG[curKey]
-            if (recorded != null && recorded < cur.g) continue
-
-            val curRopes = cur.ropes
-            for (from in curRopes.indices) {
-                val src = curRopes[from]
-                if (src.isEmpty()) continue
-                val top = src.last()
-                if (lockOf(top) != 0) continue // locked flower cannot move
-
-                val srcColor = colorOf(top)
-                var srcUniform = true
-                for (b in src) {
-                    if (colorOf(b) != srcColor || lockOf(b) != 0) {
-                        srcUniform = false
-                        break
-                    }
+                // Skip splitting a pure matching target-pot foundation unnecessarily
+                if (startIndex == 0 && src.kind == PotKind.COLORED_TARGET &&
+                    src.targetColor == headColor && isFullSubMatching
+                ) {
+                    continue
                 }
 
-                var triedEmpty = false
-                for (to in curRopes.indices) {
-                    if (from == to) continue
-                    val dst = curRopes[to]
-                    if (dst.size >= ROPE_CAPACITY) continue
+                for (to in ribbons.indices) {
+                    if (validateSubChainDrop(ribbons, from, startIndex, to) != DropValidationResult.VALID) {
+                        continue
+                    }
+                    val dst = ribbons[to]
 
-                    if (dst.isEmpty()) {
-                        // Never move a uniform unlocked rope into an empty rope (pointless symmetry)
-                        if (srcUniform) continue
-                        if (triedEmpty) continue
-                        triedEmpty = true
-                    } else {
-                        if (colorOf(dst.last()) != srcColor) continue
-                        // Avoid reversing straight back unless it unlocks or finishes a group
-                        if (to == cur.moveFrom && from == cur.moveTo) continue
+                    // Skip pointless move of a clean foundation into an empty buffer
+                    if (dst.isEmpty && startIndex == 0 && isFullSubMatching && src.isWhiteBuffer) {
+                        continue
+                    }
+                    // Skip moving a flower from a colored pot's pure head matching its own targetColor onto an empty ribbon
+                    if (dst.isEmpty && startIndex == 0 && src.kind == PotKind.COLORED_TARGET &&
+                        src.flowers.first().color == src.targetColor && isFullSubMatching
+                    ) {
+                        continue
                     }
 
-                    val (nextRopes, nextMask) = applyMove(curRopes, cur.bloomedMask, from, to)
-                    val nextG = cur.g + 1
-                    val key = canonicalKey(nextRopes, nextMask)
-                    val prevBest = bestG[key]
-                    if (prevBest != null && prevBest <= nextG) continue
-                    bestG[key] = nextG
-
-                    pq.add(
-                        SolverNode(
-                            ropes = nextRopes,
-                            bloomedMask = nextMask,
-                            g = nextG,
-                            h = heuristic(nextRopes),
-                            parent = cur,
-                            moveFrom = from,
-                            moveTo = to,
-                            weight = heuristicWeight,
-                        )
+                    val score = scoreMove(
+                        src = src,
+                        dst = dst,
+                        startIndex = startIndex,
+                        subChain = subChain.map { it.color },
+                        headColor = headColor,
+                        prevMatchesHead = prevMatchesHead,
+                        ribbons = ribbons,
                     )
+
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestMove = HintSubChainMove(
+                            fromRibbon = from,
+                            fromIndex = startIndex,
+                            toRibbon = to,
+                        )
+                    }
                 }
             }
         }
-        return null
+        return bestMove
     }
 
-    /**
-     * Convenience helper returning just the optimal next move from the current state.
-     */
-    fun findNextHint(
-        ropes: List<RopeState>,
-        alreadyBloomed: Set<FlowerColor> = emptySet(),
-    ): HintMove? {
-        // First try fast weighted A*
-        val fast = solve(ropes, alreadyBloomed, maxNodes = 18000, heuristicWeight = 1.8f)
-        if (!fast.isNullOrEmpty()) return fast.first()
+    private fun scoreMove(
+        src: RibbonSlot,
+        dst: RibbonSlot,
+        startIndex: Int,
+        subChain: List<FlowerColor>,
+        headColor: FlowerColor,
+        prevMatchesHead: Boolean,
+        ribbons: List<RibbonSlot>,
+    ): Int {
+        var score = 0
+        val newDstSize = dst.flowers.size + subChain.size
+        val matchingHeadCount = subChain.takeWhile { it == headColor }.size
 
-        // Fallback: wider search with heavier greediness for complex 6-color boards
-        val greedy = solve(ropes, alreadyBloomed, maxNodes = 40000, heuristicWeight = 3.0f)
-        if (!greedy.isNullOrEmpty()) return greedy.first()
-
-        return null
-    }
-
-    private fun reconstructPath(goal: SolverNode): List<HintMove> {
-        val list = ArrayList<HintMove>(goal.g)
-        var n: SolverNode? = goal
-        while (n != null && n.parent != null) {
-            list.add(HintMove(n.moveFrom, n.moveTo))
-            n = n.parent
+        // 1. HUGE priority: completes a Full Bloom on a Colored Target Pot!
+        if (dst.kind == PotKind.COLORED_TARGET && dst.targetColor == headColor && newDstSize == RIBBON_CAPACITY) {
+            val allMatchTarget = dst.flowers.all { it.color == headColor } &&
+                subChain.all { it == headColor }
+            if (allMatchTarget) return 10000
         }
-        list.reverse()
-        return list
+
+        // 2. Strongly reward placing matching flowers directly into their designated Colored Target Pot
+        if (dst.kind == PotKind.COLORED_TARGET && dst.targetColor == headColor) {
+            if (dst.isEmpty || dst.flowers.all { it.color == headColor }) {
+                score += 220 + matchingHeadCount * 55
+                if (subChain.all { it == headColor }) score += 80
+            } else {
+                score += 40
+            }
+        }
+
+        // 3. Reward connecting onto same color anywhere (classic Spider stacking)
+        if (dst.flowers.isNotEmpty() && dst.flowers.last().color == headColor) {
+            score += 95 + matchingHeadCount * 28
+            // Extra bonus if we connect onto a clean same-color run
+            if (dst.flowers.distinct().size == 1) score += 45
+        }
+
+        // 4. Reward exposing a buried flower matching src's target pot color or uncovering a mystery flower
+        if (startIndex > 0) {
+            val exposed = src.flowers[startIndex - 1]
+            if (exposed.isMystery) score += 65
+            if (src.kind == PotKind.COLORED_TARGET && exposed.color == src.targetColor) score += 85
+            if (ribbons.any { it.kind == PotKind.COLORED_TARGET && it.targetColor == exposed.color && it.isEmpty }) {
+                score += 70
+            }
+        } else if (src.kind == PotKind.COLORED_TARGET && src.targetColor != headColor) {
+            // Freeing a wrong-colored flower out of a target pot onto an empty buffer
+            score += 90
+        }
+
+        // 5. Reward using an empty White Buffer strategically (avoid wasting empty slots for 1-flower sideways hops)
+        if (dst.isEmpty) {
+            if (dst.isWhiteBuffer) {
+                score += if (startIndex > 0 && !prevMatchesHead) 45 else -15
+            } else {
+                // Dropping non-matching head color onto an empty target pot is less ideal than matching it
+                score += if (dst.targetColor == headColor) 160 else -25
+            }
+        }
+
+        // 6. Discourage breaking an already-matching adjacent pair unless completing a target pot
+        if (prevMatchesHead) {
+            score -= 110
+        }
+
+        // 7. Discourage dumping a mixed-color tail directly onto a pure matching target foundation
+        if (dst.kind == PotKind.COLORED_TARGET && dst.targetColor == headColor &&
+            dst.flowers.all { it.color == headColor } && subChain.any { it != headColor }
+        ) {
+            score -= 35
+        }
+
+        // 8. Slight preference for shorter clean chains when scores tie
+        score += (if (subChain.all { it == headColor }) 18 else 0)
+        return score
     }
 }
