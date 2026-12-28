@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Whatshot
@@ -73,6 +72,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.game.model.MOSAIC_TILE_COUNT
 import com.example.game.ui.canvas.drawSparkleBurst
+import com.example.game.ui.components.GoldFlowerCoinIcon
 import com.example.ui.theme.FlameBg
 import com.example.ui.theme.FlameOrange
 import com.example.ui.theme.ForestGreen
@@ -229,12 +229,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MonetizationOn,
-                                contentDescription = stringResource(R.string.cd_coins),
-                                tint = GoldStar,
-                                modifier = Modifier.size(19.dp),
-                            )
+                            GoldFlowerCoinIcon(size = 20.dp)
                             Text(
                                 text = state.coins.toString(),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),

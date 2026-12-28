@@ -19,8 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -49,7 +47,6 @@ import com.example.game.ui.canvas.drawMiniShelfPot
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenSoft
 import com.example.ui.theme.GoldFrameMid
-import com.example.ui.theme.GoldStar
 import com.example.ui.theme.GoldStarDeep
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMuted
@@ -58,6 +55,12 @@ import com.example.ui.theme.SubtleOutline
 import com.example.ui.theme.WarmIvoryCard
 import com.example.ui.theme.WoodMid
 
+/**
+ * Clean Top HUD bar:
+ * - Row 1: [<-] [Level / Daily] [Gold Flower Coins] [?] [Audio] (redundant top reset removed!)
+ * - Row 2: Fixed 56.dp container with ~1.6x larger miniature shelf pots resting cleanly on oak ledge,
+ *          and Level 1 TutorialBanner overlaid directly above with ZERO vertical layout shift.
+ */
 @Composable
 fun TopHud(
     activeTab: GameTab,
@@ -74,7 +77,6 @@ fun TopHud(
     onBackHome: () -> Unit,
     onOpenGuide: () -> Unit,
     onToggleSound: () -> Unit,
-    onRestart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val timeText = formatTimer(elapsedSeconds)
@@ -92,7 +94,7 @@ fun TopHud(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Row 1: Home Back, Level Pill, Coins, ? Guide, Sound, Restart
+        // Row 1: [<-] [Level / Daily]   [Coins] [?] [Audio]
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -119,7 +121,7 @@ fun TopHud(
                         text = if (activeTab == GameTab.DAILY) stringResource(R.string.daily_label) else stringResource(R.string.level_label, levelNumber),
                         style = MaterialTheme.typography.labelLarge,
                         color = ForestGreen,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                 }
             }
@@ -128,18 +130,18 @@ fun TopHud(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = WarmIvoryCard.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, GoldFrameMid.copy(alpha = 0.6f)),
+                    border = BorderStroke(1.2.dp, GoldFrameMid.copy(alpha = 0.65f)),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Rounded.MonetizationOn, stringResource(R.string.cd_coins), tint = GoldStar, modifier = Modifier.size(15.dp))
+                        GoldFlowerCoinIcon(size = 17.dp)
                         Text(coins.toString(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = GoldStarDeep)
                     }
                 }
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Surface(
                     shape = CircleShape,
                     color = WarmIvoryCard.copy(alpha = 0.94f),
@@ -155,7 +157,7 @@ fun TopHud(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Surface(
                     shape = CircleShape,
                     color = WarmIvoryCard.copy(alpha = 0.94f),
@@ -171,22 +173,11 @@ fun TopHud(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(4.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = WarmIvoryCard.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, SubtleOutline),
-                    shadowElevation = 2.dp,
-                ) {
-                    IconButton(onClick = onRestart, modifier = Modifier.testTag("restart_level_button")) {
-                        Icon(Icons.Rounded.Refresh, stringResource(R.string.cd_restart_level), tint = InkDark, modifier = Modifier.size(20.dp))
-                    }
-                }
             }
         }
 
-        // Row 2: Fixed-height (56.dp) overlay slot holding the Top Progress Shelf AND
-        // the Level 1 TutorialBanner directly over it so the wooden shelf NEVER shifts vertically!
+        // Row 2: Fixed-height (56.dp) overlay slot holding the Top Progress Shelf (~1.6x larger pots!)
+        // and the Level 1 TutorialBanner directly over it so the wooden shelf NEVER shifts vertically!
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -202,12 +193,12 @@ fun TopHud(
             ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = WarmIvoryCard.copy(alpha = 0.94f),
+                    color = WarmIvoryCard.copy(alpha = 0.95f),
                     border = BorderStroke(1.dp, SubtleOutline),
                     shadowElevation = 2.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(50.dp)
                         .testTag("top_progress_shelf"),
                 ) {
                     Row(
@@ -218,20 +209,21 @@ fun TopHud(
                         Canvas(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp),
+                                .height(46.dp),
                         ) {
                             val slots = totalTargetPots.coerceAtLeast(1)
                             val step = size.width / slots
-                            val potW = minOf(step * 0.72f, 25f)
-                            val potH = potW * 0.76f
-                            val shelfY = size.height - 6f
+                            // Scaled up ~1.6x and positioned cleanly resting ON TOP of inner wooden shelf line (zero clipping!)
+                            val potW = minOf(step * 0.84f, 40f)
+                            val potH = minOf(potW * 0.72f, 26f)
+                            val shelfY = size.height - 8f
 
-                            // Tiny oak ledge beneath the progress pots
+                            // Warm oak ledge beneath the progress pots
                             drawRoundRect(
-                                color = WoodMid.copy(alpha = 0.55f),
+                                color = WoodMid.copy(alpha = 0.65f),
                                 topLeft = Offset(0f, shelfY),
-                                size = Size(size.width, 4f),
-                                cornerRadius = CornerRadius(2f, 2f),
+                                size = Size(size.width, 5f),
+                                cornerRadius = CornerRadius(2.5f, 2.5f),
                             )
 
                             for (i in 0 until slots) {
@@ -258,7 +250,7 @@ fun TopHud(
                     border = BorderStroke(1.dp, SubtleOutline),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {

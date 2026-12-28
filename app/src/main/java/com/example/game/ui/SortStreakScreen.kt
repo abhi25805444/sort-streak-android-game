@@ -1,6 +1,5 @@
 package com.example.game.ui
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -26,17 +25,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,12 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
@@ -58,17 +53,18 @@ import com.example.game.model.AppScreen
 import com.example.game.model.GameTab
 import com.example.game.ui.components.BotanicalToastOverlay
 import com.example.game.ui.components.BottomBoosterBar
+import com.example.game.ui.components.LeaveLevelDialog
+import com.example.game.ui.components.OutOfMovesDialog
 import com.example.game.ui.components.ResetConfirmDialog
+import com.example.game.ui.components.RestartConfirmDialog
 import com.example.game.ui.components.RulesGuideDialog
 import com.example.game.ui.components.SettingsModal
 import com.example.game.ui.components.TopHud
 import com.example.game.ui.components.VictoryModal
 import com.example.ui.theme.CreamCanvas
-import com.example.ui.theme.DangerBg
-import com.example.ui.theme.DangerRed
 import com.example.ui.theme.ForestGreen
-import com.example.ui.theme.InkDark
-import com.example.ui.theme.WarmIvoryCard
+import com.example.ui.theme.GoldFrameMid
+import com.example.ui.theme.GoldStarDeep
 
 @Composable
 fun SortStreakScreen(
@@ -90,7 +86,7 @@ fun SortStreakScreen(
     }
 
     BackHandler(enabled = state.currentScreen == AppScreen.GAME) {
-        viewModel.returnToHome()
+        viewModel.requestLeaveLevel()
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -131,6 +127,14 @@ fun SortStreakScreen(
             ResetConfirmDialog(
                 onConfirm = viewModel::onConfirmResetProgress,
                 onDismiss = viewModel::onDismissResetConfirm,
+            )
+        }
+
+        if (state.showLeaveConfirm) {
+            LeaveLevelDialog(
+                streak = state.streak,
+                onKeepPlaying = viewModel::dismissLeaveConfirm,
+                onLeaveToGarden = viewModel::returnToHome,
             )
         }
     }
@@ -184,54 +188,43 @@ private fun GamePlayContent(
                 tutorialStep = state.tutorialStep,
                 tutorialBannerPaused = state.tutorialBannerPaused,
                 isHoldingTutorialSource = isHoldingTutorialSource,
-                onBackHome = viewModel::returnToHome,
+                onBackHome = viewModel::requestLeaveLevel,
                 onOpenGuide = viewModel::onOpenGuide,
                 onToggleSound = viewModel::onToggleSound,
-                onRestart = viewModel::onRestartClicked,
             )
 
-            // STRICT FIXED-HEIGHT (56.dp) OVERLAY ZONE: Zero vertical shift ever on wooden shelf!
+            // STRICT FIXED-HEIGHT (56.dp) OVERLAY ZONE at zIndex(50f): Zero shift & rising pots NEVER overlap text!
             val hasLocks = state.activeRibbons.any { r -> r.flowers.any { it.isLocked } }
             BotanicalToastOverlay(
                 toast = state.activeToast,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier
+                    .zIndex(50f)
+                    .padding(horizontal = 16.dp),
                 idleContent = {
-                    if (state.activeTab == GameTab.DAILY || hasLocks) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    // Unified single centered frosted-gold pill for Key Pot / Daily challenge
+                    if (hasLocks || state.activeTab == GameTab.DAILY) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xECFFF7DC),
+                            border = BorderStroke(1.2.dp, GoldFrameMid.copy(alpha = 0.72f)),
+                            shadowElevation = 3.dp,
                         ) {
-                            if (state.activeTab == GameTab.DAILY) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = WarmIvoryCard.copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.2f)),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.AutoAwesome, null, tint = ForestGreen, modifier = Modifier.size(13.dp))
-                                        Text(stringResource(R.string.daily_banner_note), style = MaterialTheme.typography.labelSmall, color = ForestGreen)
-                                    }
-                                }
-                            }
-                            if (hasLocks) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFFFFF8E1),
-                                    border = BorderStroke(1.dp, Color(0xFFE9C46A)),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Lock, null, tint = Color(0xFF9C6605), modifier = Modifier.size(12.dp))
-                                        Text(stringResource(R.string.err_locked_vine), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A5904))
-                                    }
-                                }
+                            Row(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (hasLocks) Icons.Rounded.VpnKey else Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = GoldStarDeep,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (hasLocks) "Bloom the glowing Key Pot to unlock!" else stringResource(R.string.daily_banner_note),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF6B4306),
+                                )
                             }
                         }
                     }
@@ -242,7 +235,8 @@ private fun GamePlayContent(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .zIndex(1f),
                 contentAlignment = Alignment.Center,
             ) {
                 if (state.isLoading) {
@@ -258,32 +252,6 @@ private fun GamePlayContent(
                         onCancelMove = viewModel::clearActiveMove,
                         modifier = Modifier.fillMaxSize(),
                     )
-                }
-
-                // Deadlock Banner
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = state.isStuck && !state.showVictoryModal,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 12.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = DangerBg,
-                        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
-                        shadowElevation = 4.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.WarningAmber, null, tint = DangerRed, modifier = Modifier.size(18.dp))
-                            Text("No moves left — tap Undo or Restart", style = MaterialTheme.typography.labelLarge, color = DangerRed)
-                        }
-                    }
                 }
             }
 
@@ -331,23 +299,22 @@ private fun GamePlayContent(
         }
 
         if (state.showRestartConfirm) {
-            AlertDialog(
-                onDismissRequest = viewModel::dismissRestartConfirm,
-                containerColor = WarmIvoryCard,
-                title = { Text(stringResource(R.string.restart_confirm_title), style = MaterialTheme.typography.titleLarge, color = InkDark) },
-                text = { Text(stringResource(R.string.restart_confirm_body, state.streak), style = MaterialTheme.typography.bodyLarge, color = InkDark.copy(alpha = 0.8f)) },
-                confirmButton = {
-                    Button(onClick = viewModel::confirmRestart, colors = ButtonDefaults.buttonColors(containerColor = DangerRed)) {
-                        Text(stringResource(R.string.restart_confirm_cta))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::dismissRestartConfirm) {
-                        Text(stringResource(R.string.cancel), color = ForestGreen)
-                    }
-                },
+            RestartConfirmDialog(
+                streak = state.streak,
+                onConfirm = viewModel::confirmRestart,
+                onDismiss = viewModel::dismissRestartConfirm,
             )
         }
+
+        if (state.isStuck && !state.showVictoryModal && !state.showRestartConfirm && !state.showLeaveConfirm) {
+            OutOfMovesDialog(
+                canUndo = state.canUndo,
+                onUndo = viewModel::onUndoClicked,
+                onRestart = viewModel::confirmRestart,
+                onDismiss = viewModel::dismissOutOfMovesDialog,
+            )
+        }
+
         if (state.showGuideDialog) {
             RulesGuideDialog(onDismiss = viewModel::onDismissGuide)
         }

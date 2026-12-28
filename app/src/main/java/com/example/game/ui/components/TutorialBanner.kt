@@ -231,67 +231,40 @@ private fun buildTutorialAnnotatedText(step: Int, isHoldingTarget: Boolean): Ann
 fun RulesGuideDialog(
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = WarmIvoryCard,
-            border = BorderStroke(1.5.dp, SubtleOutline),
-            shadowElevation = 10.dp,
+    GameModal(
+        title = stringResource(R.string.guide_title),
+        ribbonTone = GameRibbonTone.SAGE,
+        onDismiss = onDismiss,
+    ) {
+        Column(
             modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.guide_title),
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = FredokaFontFamily,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = ForestGreen,
-                )
-
-                GuideRuleRow(
-                    icon = Icons.Rounded.Swipe,
-                    iconBg = Color(0xFFFFEFE6),
-                    iconTint = TutorialCrimson,
-                    text = stringResource(R.string.guide_rule_1),
-                )
-                GuideRuleRow(
-                    icon = Icons.Rounded.LocalFlorist,
-                    iconBg = Color(0xFFFFF6DC),
-                    iconTint = TutorialAmberGold,
-                    text = stringResource(R.string.guide_rule_2),
-                )
-                GuideRuleRow(
-                    icon = Icons.Rounded.Yard,
-                    iconBg = ForestGreenSoft,
-                    iconTint = ForestGreen,
-                    text = stringResource(R.string.guide_rule_3),
-                )
-
-                Button(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.guide_got_it),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = FredokaFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                        ),
-                        color = Color.White,
-                    )
-                }
-            }
+            GuideRuleRow(
+                icon = Icons.Rounded.Swipe,
+                iconBg = Color(0xFFFFEFE6),
+                iconTint = TutorialCrimson,
+                text = stringResource(R.string.guide_rule_1),
+            )
+            GuideRuleRow(
+                icon = Icons.Rounded.LocalFlorist,
+                iconBg = Color(0xFFFFF6DC),
+                iconTint = TutorialAmberGold,
+                text = stringResource(R.string.guide_rule_2),
+            )
+            GuideRuleRow(
+                icon = Icons.Rounded.Yard,
+                iconBg = ForestGreenSoft,
+                iconTint = ForestGreen,
+                text = stringResource(R.string.guide_rule_3),
+            )
         }
+        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(16.dp))
+        CozyPrimaryButton(
+            label = stringResource(R.string.guide_got_it),
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -305,7 +278,7 @@ private fun GuideRuleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White, RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.90f), RoundedCornerShape(16.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

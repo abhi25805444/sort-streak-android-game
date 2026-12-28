@@ -35,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -44,7 +43,6 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -277,106 +275,23 @@ fun VictoryModal(
                         .padding(start = 18.dp, end = 18.dp, top = 46.dp, bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Recessed sunlit conservatory frame showcasing the Wooden Garden Flower Cart!
+                    // Lush Full-Width Illustrated Garden Hero Showcase (176.dp, warm light-oak inner border)
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.5.dp, Color(0xFFD6DFCC)),
+                        border = BorderStroke(3.dp, Color(0xFFC89B62)),
+                        shadowElevation = 4.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Box(
+                        Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFFFFF8E1), Color(0xFFEDF7E8), Color(0xFFD7ECD1)),
-                                    )
-                                ),
+                                .height(176.dp)
+                                .testTag("victory_flower_cart"),
                         ) {
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(146.dp)
-                                    .testTag("victory_flower_cart"),
-                            ) {
-                                val w = size.width
-                                val h = size.height
-                                val groundY = h - 18f
-
-                                // Soft sunlit greenhouse floor hill
-                                drawOval(
-                                    brush = Brush.verticalGradient(listOf(Color(0xFF83C972), Color(0xFF509749)), groundY - 12f, h + 20f),
-                                    topLeft = Offset(-w * 0.08f, groundY - 6f),
-                                    size = Size(w * 1.16f, 40f),
-                                )
-
-                                // Charming light-oak tiered wooden display cart centered in conservatory
-                                val cartW = minOf(w * 0.72f, 236f)
-                                val cartLeft = (w - cartW) / 2f
-                                val wheelR = 17f
-                                val wheelY = groundY - wheelR * 0.72f
-                                val chassisY = wheelY - wheelR * 0.25f
-
-                                val oakTop = Color(0xFFE4BF8D)
-                                val oakMid = Color(0xFFC5935A)
-                                val oakDark = Color(0xFF8D5D2F)
-
-                                // Cart handle
-                                drawLine(oakDark, Offset(cartLeft - 18f, chassisY - 34f), Offset(cartLeft + 8f, chassisY - 2f), 6f, StrokeCap.Round)
-                                drawCircle(oakTop, 5f, Offset(cartLeft - 18f, chassisY - 34f))
-
-                                val tierYs = listOf(chassisY - 74f, chassisY - 38f, chassisY - 2f)
-                                listOf(cartLeft + 16f, cartLeft + cartW - 16f).forEach { px ->
-                                    drawLine(oakDark, Offset(px, tierYs.first() - 8f), Offset(px, chassisY + 4f), 6f, StrokeCap.Round)
-                                }
-                                // Scalloped emerald awning roof
-                                drawRoundRect(
-                                    brush = Brush.verticalGradient(listOf(Color(0xFF4FB574), Color(0xFF287544))),
-                                    topLeft = Offset(cartLeft - 6f, tierYs.first() - 22f),
-                                    size = Size(cartW + 12f, 12f),
-                                    cornerRadius = CornerRadius(6f, 6f),
-                                )
-
-                                // Distribute bloomed pots across the 3 wooden tiers with staggered pop-in!
-                                val buckets = List(3) { mutableListOf<Pair<Int, FlowerColor>>() }
-                                bloomedPots.forEachIndexed { idx, c -> buckets[idx % 3].add(idx to c) }
-
-                                tierYs.forEachIndexed { tierIdx, shelfY ->
-                                    drawRoundRect(
-                                        brush = Brush.verticalGradient(listOf(oakTop, oakMid, oakDark), shelfY - 3f, shelfY + 6f),
-                                        topLeft = Offset(cartLeft + 4f, shelfY - 2f),
-                                        size = Size(cartW - 8f, 8f),
-                                        cornerRadius = CornerRadius(4f, 4f),
-                                    )
-                                    val potsHere = buckets[tierIdx]
-                                    if (potsHere.isNotEmpty()) {
-                                        val slotW = (cartW - 32f) / potsHere.size
-                                        val basePotW = minOf(slotW * 0.72f, 34f)
-                                        potsHere.forEachIndexed { localIdx, (globalIdx, color) ->
-                                            val sc = potPopProgress.getOrNull(globalIdx)?.value ?: 1f
-                                            if (sc > 0.02f) {
-                                                val px = cartLeft + 16f + slotW * (localIdx + 0.5f)
-                                                val pw = basePotW * sc
-                                                val ph = pw * 0.75f
-                                                drawMiniShelfPot(px, shelfY - 1f, pw, ph, color)
-                                                if (sc in 0.2f..0.95f) {
-                                                    drawSparkleBurst(Offset(px, shelfY - ph), sc, color.lightColor, pw * 0.9f, 5)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Light-oak spoked wheels
-                                listOf(cartLeft + cartW * 0.24f, cartLeft + cartW * 0.76f).forEach { wx ->
-                                    drawCircle(oakDark, wheelR, Offset(wx, wheelY))
-                                    drawCircle(Color(0xFFEDD6AB), wheelR - 4f, Offset(wx, wheelY))
-                                    for (s in 0 until 6) {
-                                        val rad = s * 60.0 * PI / 180.0
-                                        drawLine(oakDark, Offset(wx, wheelY), Offset(wx + ((wheelR - 4f) * cos(rad)).toFloat(), wheelY + ((wheelR - 4f) * sin(rad)).toFloat()), 2.4f)
-                                    }
-                                    drawCircle(GoldFrameMid, 4.5f, Offset(wx, wheelY))
-                                }
-                            }
+                            drawLushGardenCartHero(
+                                bloomedPots = bloomedPots,
+                                popProgress = { idx -> potPopProgress.getOrNull(idx)?.value ?: 1f },
+                            )
                         }
                     }
 
@@ -437,7 +352,7 @@ fun VictoryModal(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(Icons.Rounded.MonetizationOn, null, tint = GoldStar, modifier = Modifier.size(18.dp))
+                                    GoldFlowerCoinIcon(size = 20.dp)
                                     Text(
                                         text = "+$earnedCoins",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -453,28 +368,48 @@ fun VictoryModal(
                             border = BorderStroke(1.dp, SubtleOutline),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text("Scene 1 Mosaic", style = MaterialTheme.typography.labelSmall, color = InkDark)
+                                    Text("Scene 1 Mosaic", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = InkDark)
                                     Text(
                                         "$newMosaicTiles / $MOSAIC_TILE_COUNT",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                         color = ForestGreen,
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { mosaicBarProgress.value },
-                                    color = ForestGreen,
-                                    trackColor = Color.White,
+                                Spacer(modifier = Modifier.height(5.dp))
+                                // Taller 14.dp recessed track with glossy emerald-to-lime animated fill
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(7.dp)
-                                        .clip(RoundedCornerShape(4.dp)),
-                                )
+                                        .height(14.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFFDFE6D8)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(mosaicBarProgress.value.coerceIn(0f, 1f))
+                                            .height(14.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(Color(0xFF1F7A46), Color(0xFF34B368), Color(0xFF83D95E)),
+                                                )
+                                            ),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(5.dp)
+                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(Color(0x55FFFFFF)),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -578,19 +513,269 @@ fun VictoryModal(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawCurvedRibbonBanner(size.width, size.height)
                     }
-                    Text(
-                        text = headline,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FredokaFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp,
-                        ),
-                        color = Color(0xFF5A3706),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        // Subtle cream bevel halo behind dark-chestnut text for crisp legibility
+                        Text(
+                            text = headline.uppercase(),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = FredokaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                letterSpacing = 2.sp,
+                            ),
+                            color = Color(0xAAFFF8DC),
+                            modifier = Modifier.offset(y = 1.dp),
+                        )
+                        Text(
+                            text = headline.uppercase(),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = FredokaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                letterSpacing = 2.sp,
+                            ),
+                            color = Color(0xFF4F2E05),
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * Full-width illustrated sunlit garden & conservatory hero scene featuring the wooden
+ * flower display cart, striped pastel awning, spoked wheels, daisies, and exact bloomed pots.
+ */
+private fun DrawScope.drawLushGardenCartHero(
+    bloomedPots: List<FlowerColor>,
+    popProgress: (Int) -> Float,
+) {
+    val w = size.width
+    val h = size.height
+    val horizonY = h * 0.64f
+
+    // 1. Warm pastel sunlit sky
+    drawRect(
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFFCDEEFF), Color(0xFFEFF8E7), Color(0xFFFFF6D6)),
+            startY = 0f,
+            endY = horizonY,
+        ),
+        size = Size(w, horizonY + 12f),
+    )
+
+    // 2. Arched conservatory glass panes in background
+    val archCount = 3
+    val archW = w * 0.28f
+    val archStartX = (w - archW * archCount) / 2f
+    for (i in 0 until archCount) {
+        val ax = archStartX + i * archW
+        drawRoundRect(
+            color = Color(0x55FFFFFF),
+            topLeft = Offset(ax + 6f, h * 0.08f),
+            size = Size(archW - 12f, horizonY - h * 0.04f),
+            cornerRadius = CornerRadius(archW * 0.45f, archW * 0.45f),
+        )
+        drawRoundRect(
+            color = Color(0x55A8C7AF),
+            topLeft = Offset(ax + 6f, h * 0.08f),
+            size = Size(archW - 12f, horizonY - h * 0.04f),
+            cornerRadius = CornerRadius(archW * 0.45f, archW * 0.45f),
+            style = Stroke(width = 2.5f),
+        )
+    }
+
+    // Soft diagonal sunlit beams
+    val beam = Path().apply {
+        moveTo(w * 0.14f, 0f)
+        lineTo(w * 0.34f, 0f)
+        lineTo(w * 0.62f, h)
+        lineTo(w * 0.36f, h)
+        close()
+    }
+    drawPath(beam, Color(0x28FFF8C8))
+    val beam2 = Path().apply {
+        moveTo(w * 0.56f, 0f)
+        lineTo(w * 0.72f, 0f)
+        lineTo(w * 0.96f, h)
+        lineTo(w * 0.74f, h)
+        close()
+    }
+    drawPath(beam2, Color(0x1EFFF8C8))
+
+    // 3. Cozy wooden picket fence along horizon
+    val picketCount = 14
+    val picketStep = w / picketCount
+    drawRect(Color(0xFFDFD2BE), Offset(0f, horizonY - 20f), Size(w, 6f))
+    drawRect(Color(0xFFDFD2BE), Offset(0f, horizonY - 6f), Size(w, 6f))
+    for (i in 0..picketCount) {
+        val px = i * picketStep - 4f
+        val picket = Path().apply {
+            moveTo(px, horizonY + 8f)
+            lineTo(px, horizonY - 28f)
+            lineTo(px + 5.5f, horizonY - 36f)
+            lineTo(px + 11f, horizonY - 28f)
+            lineTo(px + 11f, horizonY + 8f)
+            close()
+        }
+        drawPath(picket, Color(0xFFF3ECE0))
+        drawPath(picket, Color(0x448C785C), style = Stroke(width = 1.2f))
+    }
+
+    // 4. Rolling emerald lawn mound
+    drawOval(
+        brush = Brush.verticalGradient(listOf(Color(0xFF8BD477), Color(0xFF539F4D)), horizonY - 10f, h + 30f),
+        topLeft = Offset(-w * 0.10f, horizonY - 4f),
+        size = Size(w * 1.20f, h * 0.58f),
+    )
+    drawRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFF69B55C), Color(0xFF42823E)), horizonY + 12f, h),
+        topLeft = Offset(0f, horizonY + 18f),
+        size = Size(w, h - horizonY),
+    )
+
+    // 5. Chunky Wooden Garden Flower Cart + Striped Pastel Canopy Awning
+    val groundY = h - 22f
+    val cartW = minOf(w * 0.68f, 240f)
+    val cartLeft = (w - cartW) / 2f
+    val wheelR = 23f
+    val wheelY = groundY - wheelR * 0.66f
+    val chassisY = wheelY - wheelR * 0.18f
+
+    val oakLight = Color(0xFFEBC999)
+    val oakMid = Color(0xFFC8965E)
+    val oakDark = Color(0xFF8A5A2D)
+
+    // Ground contact shadow beneath cart
+    drawOval(Color(0x36224F20), Offset(cartLeft - 10f, groundY - 5f), Size(cartW + 20f, 16f))
+
+    // Curved oak handle
+    val handle = Path().apply {
+        moveTo(cartLeft + 10f, chassisY - 2f)
+        cubicTo(cartLeft - 18f, chassisY - 6f, cartLeft - 24f, chassisY - 36f, cartLeft - 30f, chassisY - 44f)
+    }
+    drawPath(handle, oakDark, style = Stroke(width = 7f, cap = StrokeCap.Round))
+    drawCircle(oakLight, 6f, Offset(cartLeft - 30f, chassisY - 44f))
+    drawCircle(oakDark, 6f, Offset(cartLeft - 30f, chassisY - 44f), style = Stroke(width = 2f))
+
+    val tierYs = listOf(chassisY - 82f, chassisY - 40f)
+    val awningBottomY = tierYs.first() - 34f
+    val awningTopY = awningBottomY - 26f
+
+    // Cart back vertical wooden posts
+    listOf(cartLeft + 16f, cartLeft + cartW - 16f).forEach { px ->
+        drawRoundRect(oakDark, Offset(px - 4.5f, awningBottomY - 4f), Size(9f, chassisY - awningBottomY + 10f), CornerRadius(4f, 4f))
+    }
+
+    // Main wooden cart bed
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(oakLight, oakMid, oakDark), chassisY - 8f, chassisY + 12f),
+        topLeft = Offset(cartLeft - 4f, chassisY - 6f),
+        size = Size(cartW + 8f, 18f),
+        cornerRadius = CornerRadius(7f, 7f),
+    )
+    drawRoundRect(oakDark, Offset(cartLeft - 4f, chassisY - 6f), Size(cartW + 8f, 18f), CornerRadius(7f, 7f), style = Stroke(width = 2f))
+
+    // Shelves + EXACT bloomed pots rendered LARGE & overflowing with bouquets!
+    val buckets = List(2) { mutableListOf<Pair<Int, FlowerColor>>() }
+    bloomedPots.forEachIndexed { idx, c -> buckets[idx % 2].add(idx to c) }
+
+    tierYs.forEachIndexed { tierIdx, shelfY ->
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(oakLight, oakMid, oakDark), shelfY - 4f, shelfY + 8f),
+            topLeft = Offset(cartLeft + 6f, shelfY - 2f),
+            size = Size(cartW - 12f, 10f),
+            cornerRadius = CornerRadius(4f, 4f),
+        )
+        val potsHere = buckets[tierIdx]
+        if (potsHere.isNotEmpty()) {
+            val slotW = (cartW - 28f) / potsHere.size
+            val basePotW = minOf(slotW * 0.78f, 46f)
+            potsHere.forEachIndexed { localIdx, (globalIdx, color) ->
+                val sc = popProgress(globalIdx)
+                if (sc > 0.02f) {
+                    val px = cartLeft + 14f + slotW * (localIdx + 0.5f)
+                    val pw = basePotW * sc
+                    val ph = pw * 0.76f
+                    drawMiniShelfPot(px, shelfY - 1f, pw, ph, color)
+                    if (sc in 0.2f..0.95f) {
+                        drawSparkleBurst(Offset(px, shelfY - ph), sc, color.lightColor, pw * 1.0f, 6)
+                    }
+                }
+            }
+        }
+    }
+
+    // Striped pastel canopy / awning on top
+    val awningLeft = cartLeft - 14f
+    val awningW = cartW + 28f
+    val stripeCount = 8
+    val stripeW = awningW / stripeCount
+    for (s in 0 until stripeCount) {
+        val sx = awningLeft + s * stripeW
+        val isPastelStripe = s % 2 == 0
+        val stripeColor = if (isPastelStripe) Color(0xFF4BB574) else Color(0xFFFFF8E8)
+        val scallopR = stripeW / 2f
+        val roof = Path().apply {
+            moveTo(sx + stripeW * 0.08f, awningTopY)
+            lineTo(sx + stripeW * 0.92f, awningTopY)
+            lineTo(sx + stripeW, awningBottomY)
+            lineTo(sx, awningBottomY)
+            close()
+        }
+        drawPath(roof, stripeColor)
+        drawCircle(stripeColor, scallopR, Offset(sx + scallopR, awningBottomY))
+        drawCircle(Color(0x30235E3A), scallopR, Offset(sx + scallopR, awningBottomY), style = Stroke(width = 1.4f))
+    }
+    drawLine(Color(0x36FFFFFF), Offset(awningLeft + 10f, awningTopY + 5f), Offset(awningLeft + awningW - 10f, awningTopY + 5f), 3f, StrokeCap.Round)
+
+    // Large spoked wooden wheels resting on grass
+    listOf(cartLeft + cartW * 0.22f, cartLeft + cartW * 0.78f).forEach { wx ->
+        drawCircle(Color(0xFF5D3A1A), wheelR, Offset(wx, wheelY))
+        drawCircle(oakMid, wheelR - 3f, Offset(wx, wheelY))
+        drawCircle(Color(0xFF83C972), wheelR - 8f, Offset(wx, wheelY))
+        for (s in 0 until 8) {
+            val rad = s * 45.0 * PI / 180.0
+            drawLine(
+                oakDark,
+                Offset(wx, wheelY),
+                Offset(wx + ((wheelR - 4f) * cos(rad)).toFloat(), wheelY + ((wheelR - 4f) * sin(rad)).toFloat()),
+                3.2f,
+                StrokeCap.Round,
+            )
+        }
+        drawCircle(GoldFrameMid, 6f, Offset(wx, wheelY))
+        drawCircle(GoldFrameLight, 3f, Offset(wx - 1f, wheelY - 1f))
+    }
+
+    // Tiny white daisies dotting the lawn foreground
+    listOf(0.10f to 0.88f, 0.20f to 0.92f, 0.84f to 0.90f, 0.92f to 0.86f, 0.50f to 0.93f).forEach { (fx, fy) ->
+        val dc = Offset(w * fx, h * fy)
+        for (p in 0 until 5) {
+            val a = p * 72.0 * PI / 180.0
+            drawCircle(Color.White, 3.6f, Offset(dc.x + (4.2f * cos(a)).toFloat(), dc.y + (4.2f * sin(a)).toFloat()))
+        }
+        drawCircle(Color(0xFFFFD54F), 2.8f, dc)
+    }
+
+    // Corner botanical framing leaves
+    drawPath(
+        Path().apply {
+            moveTo(-4f, h * 0.16f)
+            cubicTo(24f, h * 0.04f, 44f, h * 0.18f, 12f, h * 0.34f)
+            close()
+        },
+        Color(0xFF3E945B),
+    )
+    drawPath(
+        Path().apply {
+            moveTo(w + 4f, h * 0.14f)
+            cubicTo(w - 28f, h * 0.02f, w - 44f, h * 0.20f, w - 10f, h * 0.34f)
+            close()
+        },
+        Color(0xFF32824F),
+    )
 }
 
 private fun DrawScope.drawCurvedRibbonBanner(w: Float, h: Float) {

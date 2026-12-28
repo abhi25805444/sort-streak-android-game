@@ -107,6 +107,7 @@ data class LockBreakAnim(
     val ribbonIndex: Int,
     val slotIndex: Int,
     val keyColor: FlowerColor,
+    val originRibbonIndex: Int? = null,
 )
 
 data class TutorialGuideSpec(
@@ -160,6 +161,7 @@ data class GameUiState(
     val isStuck: Boolean = false,
     val showSettingsModal: Boolean = false,
     val showGuideDialog: Boolean = false,
+    val showLeaveConfirm: Boolean = false,
     val showRestartConfirm: Boolean = false,
     val showResetConfirm: Boolean = false,
     val showVictoryModal: Boolean = false,
@@ -174,6 +176,8 @@ data class GameUiState(
     val revealBursts: List<RevealBurstAnim> = emptyList(),
     val lockBreakAnims: List<LockBreakAnim> = emptyList(),
     val lockedShakeRibbonIndex: Int? = null,
+    val levelEntryTrigger: Long = 0L,
+    val extraBufferSlotId: Long? = null,
     val slideShiftTrigger: Long = 0L,
     val shiftedFromIndex: Int? = null,
     val incomingPotIndex: Int? = null,
@@ -259,6 +263,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         loadLevel(if (isDaily) 0 else savedCampaignLevel, isDaily = isDaily)
     }
 
+    fun requestLeaveLevel() {
+        val s = _uiState.value
+        if (s.currentScreen == AppScreen.GAME && s.moves > 0 && !s.showVictoryModal) {
+            soundSynth.playBooster()
+            _uiState.update { it.copy(showLeaveConfirm = true) }
+        } else {
+            returnToHome()
+        }
+    }
+
+    fun dismissLeaveConfirm() {
+        _uiState.update { it.copy(showLeaveConfirm = false) }
+    }
+
+    fun dismissOutOfMovesDialog() {
+        _uiState.update { it.copy(isStuck = false) }
+    }
+
     fun returnToHome() {
         stopTimer()
         soundSynth.playBooster()
@@ -267,6 +289,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 currentScreen = AppScreen.HOME,
                 showVictoryModal = false,
+                showLeaveConfirm = false,
                 showRestartConfirm = false,
                 activeMove = null,
                 hoveredCol = null,
@@ -344,6 +367,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     lockedShakeRibbonIndex = null,
                     shiftedFromIndex = null,
                     incomingPotIndex = null,
+                    extraBufferSlotId = null,
+                    levelEntryTrigger = animSeq++,
+                    showLeaveConfirm = false,
                 )
             }
             startTimer()
@@ -714,7 +740,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val unlockedActive = _uiState.value.activeRibbons.mapIndexed { rIdx, slot ->
             val newFlowers = slot.flowers.mapIndexed { sIdx, fl ->
                 if (fl.lockKeyColor == bloomColor) {
-                    unlockTargets.add(LockBreakAnim(animSeq++, rIdx, sIdx, bloomColor))
+                    val shiftedLockCol = if (rIdx > ribbonIndex) rIdx - 1 else rIdx
+                    unlockTargets.add(
+                        LockBreakAnim(
+                            id = animSeq++,
+                            ribbonIndex = shiftedLockCol,
+                            slotIndex = sIdx,
+                            keyColor = bloomColor,
+                            originRibbonIndex = ribbonIndex,
+                        )
+                    )
                     fl.copy(lockKeyColor = null)
                 } else fl
             }
@@ -928,11 +963,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 bloomComboCount = state.bloomComboCount,
             )
         )
-        val extra = RibbonSlot(extraSlotId++, PotKind.WHITE_BUFFER, null, emptyList())
+        val newSlotId = extraSlotId++
+        val extra = RibbonSlot(newSlotId, PotKind.WHITE_BUFFER, null, emptyList())
         _uiState.update {
             it.copy(
                 activeRibbons = it.activeRibbons + extra,
                 extraBufferAdded = true,
+                extraBufferSlotId = newSlotId,
                 extraBuffersRemaining = 0,
                 canUndo = it.undosRemaining > 0,
                 isStuck = false,

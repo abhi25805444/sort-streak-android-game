@@ -268,26 +268,66 @@ fun DrawScope.drawRibbonPot(
     val isWhite = slot.kind == PotKind.WHITE_BUFFER || targetColor == null
 
     if (slot.isKeyPot && !isBloomedMini) {
-        val haloRadius = maxOf(potWidth, potHeight) * (0.68f + 0.05f * sin(pulsePhase * 2f * PI.toFloat()))
-        val haloCenter = Offset(centerX, bottomY - potHeight * 0.54f)
+        val breathe = 0.95f + 0.23f * (0.5f + 0.5f * sin(pulsePhase * 2f * PI.toFloat()))
+        val haloCenter = Offset(centerX, bottomY - potHeight * 0.52f)
+        val baseR = maxOf(potWidth, potHeight) * 0.72f
+        val haloRadius = baseR * breathe
+
+        // 1. Multi-layer warm golden radial sunburst glow behind Key Pot
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0x55FFD65A), Color(0x20FFD65A), Color.Transparent),
+                listOf(Color(0x99FFC828), Color(0x4DFFDC5C), Color.Transparent),
                 haloCenter,
-                haloRadius * 1.25f,
+                haloRadius * 1.38f,
             ),
-            radius = haloRadius * 1.25f,
+            radius = haloRadius * 1.38f,
             center = haloCenter,
+        )
+        // Rotating soft sunlit rays
+        val rayCount = 10
+        withTransform({ rotate(pulsePhase * 36f, haloCenter) }) {
+            for (i in 0 until rayCount) {
+                val a = i * (360f / rayCount) * PI / 180.0
+                val inner = baseR * 0.62f
+                val outer = haloRadius * 1.24f
+                drawLine(
+                    color = Color(0x55FFE885),
+                    start = Offset(haloCenter.x + (inner * cos(a)).toFloat(), haloCenter.y + (inner * sin(a)).toFloat()),
+                    end = Offset(haloCenter.x + (outer * cos(a)).toFloat(), haloCenter.y + (outer * sin(a)).toFloat()),
+                    strokeWidth = (potWidth * 0.10f).coerceAtLeast(4f),
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+
+        // 2. Solid luminous golden halo ring
+        drawCircle(
+            color = Color(0xFFFFE57F),
+            radius = baseR * (0.94f + 0.04f * sin(pulsePhase * 2f * PI.toFloat())),
+            center = haloCenter,
+            style = Stroke(width = 4.6f),
         )
         drawCircle(
-            color = GoldStar,
-            radius = haloRadius,
+            color = Color(0x88FFFFFF),
+            radius = baseR * (0.94f + 0.04f * sin(pulsePhase * 2f * PI.toFloat())),
             center = haloCenter,
-            style = Stroke(
-                width = 4f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(11f, 8f), pulsePhase * 40f),
-            ),
+            style = Stroke(width = 1.6f),
         )
+
+        // 3. 5 twinkling white-gold 4-point star sparkles drifting upward around the pot
+        for (i in 0 until 5) {
+            val t = (pulsePhase + i * 0.2f) % 1f
+            val angle = -150f + i * 75f
+            val rad = angle * PI / 180.0
+            val sx = haloCenter.x + (baseR * 0.96f * cos(rad)).toFloat()
+            val sy = haloCenter.y + (baseR * 0.50f * sin(rad)).toFloat() - t * potHeight * 0.58f
+            val twinkle = sin(t * PI.toFloat()).coerceIn(0f, 1f)
+            drawFourPointStar(
+                center = Offset(sx, sy),
+                radius = (potWidth * 0.13f * (0.55f + 0.65f * twinkle)).coerceAtLeast(4f),
+                color = if (i % 2 == 0) Color(0xFFFFFBEA).copy(alpha = twinkle) else Color(0xFFFFD84D).copy(alpha = twinkle),
+            )
+        }
     }
 
     drawCeramicPotShell(
@@ -302,7 +342,45 @@ fun DrawScope.drawRibbonPot(
         isKeyPot = slot.isKeyPot && !isBloomedMini,
         isBloomed = isBloomedMini,
         fillCount = if (isWhite || isBloomedMini) -1 else fillCount,
+        pulsePhase = pulsePhase,
     )
+
+    // 4. Floating gently bobbing golden "KEY" badge perched just above the pot rim
+    if (slot.isKeyPot && !isBloomedMini) {
+        val bob = sin(pulsePhase * 2f * PI.toFloat()) * 4.5f
+        val badgeW = (potWidth * 0.62f).coerceIn(38f, 56f)
+        val badgeH = (badgeW * 0.40f).coerceIn(16f, 22f)
+        val badgeCenter = Offset(centerX, bottomY - potHeight - badgeH * 0.68f + bob)
+        drawRoundRect(
+            color = Color(0x38573802),
+            topLeft = Offset(badgeCenter.x - badgeW / 2f, badgeCenter.y - badgeH / 2f + 2f),
+            size = Size(badgeW, badgeH),
+            cornerRadius = CornerRadius(badgeH / 2f, badgeH / 2f),
+        )
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFFFFF3A6), Color(0xFFF5B71E), Color(0xFFC98506)), badgeCenter.y - badgeH / 2f, badgeCenter.y + badgeH / 2f),
+            topLeft = Offset(badgeCenter.x - badgeW / 2f, badgeCenter.y - badgeH / 2f),
+            size = Size(badgeW, badgeH),
+            cornerRadius = CornerRadius(badgeH / 2f, badgeH / 2f),
+        )
+        drawRoundRect(
+            color = Color(0xFFFFFBE6),
+            topLeft = Offset(badgeCenter.x - badgeW / 2f, badgeCenter.y - badgeH / 2f),
+            size = Size(badgeW, badgeH),
+            cornerRadius = CornerRadius(badgeH / 2f, badgeH / 2f),
+            style = Stroke(width = 1.6f),
+        )
+        val keyTextPaint = Paint().apply {
+            color = android.graphics.Color.rgb(92, 54, 4)
+            textAlign = Paint.Align.CENTER
+            textSize = badgeH * 0.64f
+            isAntiAlias = true
+            typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        val baseline = badgeCenter.y - (keyTextPaint.descent() + keyTextPaint.ascent()) / 2f
+        drawContext.canvas.nativeCanvas.drawText("KEY", badgeCenter.x, baseline, keyTextPaint)
+    }
 }
 
 fun DrawScope.drawMiniShelfPot(
@@ -373,6 +451,7 @@ private fun DrawScope.drawCeramicPotShell(
     isKeyPot: Boolean,
     isBloomed: Boolean,
     fillCount: Int,
+    pulsePhase: Float = 0f,
 ) {
     val rimHeight = potHeight * 0.27f
     val bodyTopY = bottomY - potHeight + rimHeight * 0.65f
@@ -464,7 +543,7 @@ private fun DrawScope.drawCeramicPotShell(
     // Front emblem badge
     val emblemCenter = Offset(centerX, bodyTopY + (bottomY - bodyTopY) * 0.47f)
     when {
-        isKeyPot -> drawMiniKeyIcon(emblemCenter, potWidth * 0.28f)
+        isKeyPot -> drawMiniKeyIcon(emblemCenter, potWidth * 0.36f, pulsePhase)
         emblemColor == null -> {
             drawCircle(
                 color = Color(0xFF8CA093),
@@ -513,14 +592,85 @@ private fun DrawScope.drawCeramicPotShell(
     }
 }
 
-private fun DrawScope.drawMiniKeyIcon(center: Offset, size: Float) {
-    drawCircle(color = Color(0xEEFFF5CE), radius = size * 0.72f, center = center)
-    drawCircle(color = GoldStar, radius = size * 0.72f, center = center, style = Stroke(width = 2.2f))
-    val head = Offset(center.x - size * 0.22f, center.y)
-    drawCircle(color = Color(0xFF9C6605), radius = size * 0.25f, center = head, style = Stroke(width = (size * 0.14f).coerceAtLeast(2f)))
-    drawLine(Color(0xFF9C6605), Offset(head.x + size * 0.24f, center.y), Offset(center.x + size * 0.46f, center.y), (size * 0.15f).coerceAtLeast(2f), StrokeCap.Round)
-    drawLine(Color(0xFF9C6605), Offset(center.x + size * 0.25f, center.y), Offset(center.x + size * 0.25f, center.y + size * 0.22f), (size * 0.13f).coerceAtLeast(1.8f), StrokeCap.Round)
-    drawLine(Color(0xFF9C6605), Offset(center.x + size * 0.42f, center.y), Offset(center.x + size * 0.42f, center.y + size * 0.20f), (size * 0.13f).coerceAtLeast(1.8f), StrokeCap.Round)
+private fun DrawScope.drawMiniKeyIcon(center: Offset, size: Float, pulsePhase: Float = 0f) {
+    val discR = size * 0.78f
+    drawCircle(color = Color(0x45694004), radius = discR + 2f, center = center + Offset(0f, 2f))
+    drawCircle(
+        brush = Brush.verticalGradient(listOf(Color(0xFFFFFCE0), Color(0xFFFFE57F), Color(0xFFF3B71F)), center.y - discR, center.y + discR),
+        radius = discR,
+        center = center,
+    )
+    drawCircle(color = Color(0xFF9C6605), radius = discR, center = center, style = Stroke(width = 2.4f))
+
+    // Periodic diagonal metallic glint sweep across key badge
+    val glintPos = ((pulsePhase * 0.72f) % 1f)
+    if (glintPos < 0.45f) {
+        val norm = glintPos / 0.45f
+        val gx = center.x - discR * 0.85f + norm * discR * 1.7f
+        drawLine(
+            color = Color(0xAAFFFFFF),
+            start = Offset(gx - discR * 0.22f, center.y + discR * 0.55f),
+            end = Offset(gx + discR * 0.22f, center.y - discR * 0.55f),
+            strokeWidth = (size * 0.16f).coerceAtLeast(3f),
+            cap = StrokeCap.Round,
+        )
+    }
+
+    val keyDark = Color(0xFF6B4102)
+    val head = Offset(center.x - size * 0.24f, center.y)
+    drawCircle(color = keyDark, radius = size * 0.28f, center = head, style = Stroke(width = (size * 0.16f).coerceAtLeast(2.4f)))
+    drawLine(keyDark, Offset(head.x + size * 0.24f, center.y), Offset(center.x + size * 0.50f, center.y), (size * 0.17f).coerceAtLeast(2.5f), StrokeCap.Round)
+    drawLine(keyDark, Offset(center.x + size * 0.26f, center.y), Offset(center.x + size * 0.26f, center.y + size * 0.25f), (size * 0.14f).coerceAtLeast(2.1f), StrokeCap.Round)
+    drawLine(keyDark, Offset(center.x + size * 0.45f, center.y), Offset(center.x + size * 0.45f, center.y + size * 0.22f), (size * 0.14f).coerceAtLeast(2.1f), StrokeCap.Round)
+}
+
+private fun DrawScope.drawFourPointStar(center: Offset, radius: Float, color: Color) {
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius)
+        quadraticTo(center.x + radius * 0.20f, center.y - radius * 0.20f, center.x + radius, center.y)
+        quadraticTo(center.x + radius * 0.20f, center.y + radius * 0.20f, center.x, center.y + radius)
+        quadraticTo(center.x - radius * 0.20f, center.y + radius * 0.20f, center.x - radius, center.y)
+        quadraticTo(center.x - radius * 0.20f, center.y - radius * 0.20f, center.x, center.y - radius)
+        close()
+    }
+    drawPath(path, color = color)
+}
+
+/**
+ * Bright golden key & sparkle trail arcing from a bloomed Key Pot to unlock a vine-locked flower.
+ */
+fun DrawScope.drawKeyUnlockTrail(
+    start: Offset,
+    end: Offset,
+    progress: Float,
+) {
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0f || p >= 1f) return
+    val ctrl = Offset((start.x + end.x) * 0.5f, minOf(start.y, end.y) - 90f)
+    fun bezier(t: Float): Offset {
+        val inv = 1f - t
+        return Offset(
+            inv * inv * start.x + 2f * inv * t * ctrl.x + t * t * end.x,
+            inv * inv * start.y + 2f * inv * t * ctrl.y + t * t * end.y,
+        )
+    }
+
+    // Trailing golden sparkles behind flying key
+    for (i in 0..7) {
+        val tt = (p - i * 0.045f).coerceIn(0f, 1f)
+        if (tt <= 0f) continue
+        val pt = bezier(tt)
+        val a = (1f - i / 8f) * (1f - p * 0.25f)
+        drawFourPointStar(pt, (11f - i * 1.1f).coerceAtLeast(2.5f), Color(0xFFFFE57F).copy(alpha = a))
+    }
+
+    val cur = bezier(p)
+    drawCircle(
+        brush = Brush.radialGradient(listOf(Color(0xBBFFF5B8), Color(0x55FFD13B), Color.Transparent), cur, 32f),
+        radius = 32f,
+        center = cur,
+    )
+    drawMiniKeyIcon(cur, 20f, p)
 }
 
 fun DrawScope.drawCheckmarkCircle(center: Offset, radius: Float) {
@@ -579,7 +729,7 @@ fun DrawScope.drawFlowerNode(
 
     if (alpha >= 0.85f) {
         flower.lockKeyColor?.let { keyColor ->
-            drawVineLockOverlay(center, r, keyColor)
+            drawVineLockOverlay(center, r, keyColor, pulsePhase)
         }
     }
 }
@@ -799,7 +949,7 @@ fun DrawScope.drawMysteryFlower(center: Offset, radius: Float, alpha: Float = 1f
     }
 }
 
-fun DrawScope.drawVineLockOverlay(center: Offset, radius: Float, keyColor: FlowerColor) {
+fun DrawScope.drawVineLockOverlay(center: Offset, radius: Float, keyColor: FlowerColor, pulsePhase: Float = 0f) {
     val vineStroke = (radius * 0.16f).coerceAtLeast(3f)
     val vineHighlight = (radius * 0.07f).coerceAtLeast(1.4f)
     val v1 = Path().apply {
@@ -815,20 +965,42 @@ fun DrawScope.drawVineLockOverlay(center: Offset, radius: Float, keyColor: Flowe
         drawPath(p, VineLight, style = Stroke(width = vineHighlight, cap = StrokeCap.Round))
     }
     val lockCenter = Offset(center.x, center.y + radius * 0.12f)
-    val lockR = radius * 0.38f
+    val lockR = radius * 0.40f
+    val shimmer = 0.5f + 0.5f * sin(pulsePhase * 2f * PI.toFloat())
+    // Subtle golden shimmer linking padlock directly to the glowing Key Pot
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(Color(0x99FFE066).copy(alpha = 0.35f + 0.45f * shimmer), Color.Transparent),
+            lockCenter,
+            lockR * 1.95f,
+        ),
+        radius = lockR * 1.95f,
+        center = lockCenter,
+    )
     drawArc(
-        color = Color(0xFF424E45),
+        color = Color(0xFF9C6B14),
         startAngle = 180f,
         sweepAngle = 180f,
         useCenter = false,
         topLeft = Offset(lockCenter.x - lockR * 0.58f, lockCenter.y - lockR * 1.48f),
         size = Size(lockR * 1.16f, lockR * 1.24f),
-        style = Stroke(width = (lockR * 0.28f).coerceAtLeast(2.4f), cap = StrokeCap.Round),
+        style = Stroke(width = (lockR * 0.28f).coerceAtLeast(2.6f), cap = StrokeCap.Round),
     )
-    drawCircle(Color(0xFF1F2B23), lockR + 2f, lockCenter)
-    drawCircle(Brush.radialGradient(listOf(keyColor.lightColor, keyColor.midColor, keyColor.darkColor), lockCenter, lockR * 1.35f), lockR, lockCenter)
-    drawCircle(Color(0xEE1F2B23), lockR * 0.21f, Offset(lockCenter.x, lockCenter.y - lockR * 0.10f))
-    drawLine(Color(0xEE1F2B23), Offset(lockCenter.x, lockCenter.y), Offset(lockCenter.x, lockCenter.y + lockR * 0.36f), (lockR * 0.20f).coerceAtLeast(2f), StrokeCap.Round)
+    drawCircle(Color(0xFF6B4102), lockR + 2.4f, lockCenter)
+    drawCircle(
+        Brush.radialGradient(listOf(Color(0xFFFFF0A8), GoldStar, keyColor.midColor), lockCenter, lockR * 1.35f),
+        lockR,
+        lockCenter,
+    )
+    drawCircle(Color(0xEE3D2202), lockR * 0.21f, Offset(lockCenter.x, lockCenter.y - lockR * 0.10f))
+    drawLine(Color(0xEE3D2202), Offset(lockCenter.x, lockCenter.y), Offset(lockCenter.x, lockCenter.y + lockR * 0.36f), (lockR * 0.20f).coerceAtLeast(2f), StrokeCap.Round)
+    if (shimmer > 0.65f) {
+        drawFourPointStar(
+            center = lockCenter + Offset(lockR * 0.68f, -lockR * 0.72f),
+            radius = lockR * 0.48f * shimmer,
+            color = Color(0xFFFFFBE6),
+        )
+    }
 }
 
 fun DrawScope.drawHintArrow(start: Offset, end: Offset, phase: Float) {
