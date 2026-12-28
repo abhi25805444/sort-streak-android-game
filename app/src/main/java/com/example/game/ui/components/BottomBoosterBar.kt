@@ -1,14 +1,17 @@
 package com.example.game.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -29,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -41,16 +43,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.BoosterBadgeDark
 import com.example.ui.theme.BoosterHintBg
 import com.example.ui.theme.BoosterRopeBg
 import com.example.ui.theme.BoosterUndoBg
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.GoldGlow
 import com.example.ui.theme.GoldStarDeep
-import com.example.ui.theme.InkDark
 import com.example.ui.theme.MysteryBlue
-import com.example.ui.theme.SubtleOutline
+
+// Solid 100%-opaque disabled & active colors (zero alpha bleed over background ferns)
+private val DisabledTileBg = Color(0xFFEFECE4)
+private val DisabledTileBorder = Color(0xFFD9D4C8)
+private val DisabledIconTint = Color(0xFFA3A8AD)
+private val DisabledBadgeBg = Color(0xFF8C9197)
+private val EnabledBadgeBg = Color(0xFF2C3531)
+private val DisabledLabelColor = Color(0xFF7E867E)
+private val EnabledLabelColor = Color(0xFF2D3A30)
 
 @Composable
 fun BottomBoosterBar(
@@ -145,27 +153,51 @@ private fun BoosterButton(
     testTag: String,
     onClick: () -> Unit,
 ) {
-    val contentAlpha by animateFloatAsState(
-        targetValue = when {
-            lockedLv2 -> 0.72f
-            enabled -> 1f
-            else -> 0.45f
-        },
-        label = "booster_alpha",
+    val transitionSpec = tween<Color>(durationMillis = 200)
+    val animatedBg by animateColorAsState(
+        targetValue = if (enabled) bgColor else DisabledTileBg,
+        animationSpec = transitionSpec,
+        label = "booster_bg",
     )
+    val animatedBorder by animateColorAsState(
+        targetValue = if (enabled) borderColor else DisabledTileBorder,
+        animationSpec = transitionSpec,
+        label = "booster_border",
+    )
+    val animatedIconTint by animateColorAsState(
+        targetValue = if (enabled) iconTint else DisabledIconTint,
+        animationSpec = transitionSpec,
+        label = "booster_icon_tint",
+    )
+    val animatedBadgeBg by animateColorAsState(
+        targetValue = if (enabled && (badgeCount ?: 0) > 0) EnabledBadgeBg else DisabledBadgeBg,
+        animationSpec = transitionSpec,
+        label = "booster_badge_bg",
+    )
+    val animatedLabelColor by animateColorAsState(
+        targetValue = if (enabled) EnabledLabelColor else DisabledLabelColor,
+        animationSpec = transitionSpec,
+        label = "booster_label_color",
+    )
+
+    // ZERO whole-container Modifier.alpha(...) — every tile, badge, and label stays 100% opaque!
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.alpha(contentAlpha),
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = bgColor,
-                border = BorderStroke(1.5.dp, if (enabled) borderColor else SubtleOutline),
+                color = animatedBg,
+                border = BorderStroke(1.5.dp, animatedBorder),
                 modifier = Modifier
                     .size(56.dp)
-                    .shadow(if (enabled) 5.dp else 1.dp, RoundedCornerShape(20.dp))
+                    .shadow(
+                        elevation = if (enabled) 5.dp else 2.dp,
+                        shape = RoundedCornerShape(20.dp),
+                        ambientColor = Color(0x2E2A261E),
+                        spotColor = Color(0x2E2A261E),
+                    )
                     .clip(RoundedCornerShape(20.dp))
                     .clickable(enabled = enabled, onClick = onClick)
                     .testTag(testTag),
@@ -174,16 +206,31 @@ private fun BoosterButton(
                     contentAlignment = Alignment.Center,
                     modifier = if (glowColor != Color.Transparent && enabled) {
                         Modifier.background(Brush.radialGradient(listOf(glowColor, Color.Transparent)))
-                    } else Modifier,
+                    } else {
+                        Modifier
+                    },
                 ) {
-                    Icon(icon, label, tint = iconTint, modifier = Modifier.size(26.dp))
+                    // Subtle soft inner top highlight preserving tactile tile depth in both states
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(16.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(if (enabled) 0x5CFFFFFF else 0x48FFFFFF), Color.Transparent),
+                                ),
+                            ),
+                    )
 
-                    // Subtle frosted Lv.2 lock overlay on Level 1
+                    Icon(icon, label, tint = animatedIconTint, modifier = Modifier.size(26.dp))
+
+                    // Solid frosted Lv.2 lock overlay on Level 1 (fully opaque so ferns never bleed through)
                     if (lockedLv2) {
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .background(Color(0xB8F5F3EE)),
+                                .background(Color(0xF0EFECE4)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(
@@ -193,7 +240,7 @@ private fun BoosterButton(
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
                                     contentDescription = stringResource(R.string.booster_locked_lv2),
-                                    tint = Color(0xFF5D655F),
+                                    tint = Color(0xFF6B7176),
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
@@ -202,26 +249,38 @@ private fun BoosterButton(
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 10.sp,
                                     ),
-                                    color = Color(0xFF47504A),
+                                    color = Color(0xFF4E555A),
                                 )
                             }
                         }
                     }
                 }
             }
+
+            // 100%-opaque solid count badge with crisp rim so button corner never shows through
             if (badgeCount != null) {
                 Box(
                     modifier = Modifier
                         .offset(x = 5.dp, y = (-4).dp)
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(if (badgeCount > 0) BoosterBadgeDark else Color(0xFF9EA8A0)),
+                        .background(animatedBadgeBg)
+                        .border(1.2.dp, Color(0xFFFFFDF7), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(badgeCount.toString(), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    Text(
+                        text = badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
                 }
             }
         }
-        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = InkDark, maxLines = 1)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = animatedLabelColor,
+            maxLines = 1,
+        )
     }
 }
