@@ -44,6 +44,7 @@ import com.example.game.ui.canvas.drawMiniShelfPot
 import com.example.game.ui.canvas.drawRibbonPot
 import com.example.game.ui.canvas.drawSatinRibbon
 import com.example.game.ui.canvas.drawSparkleBurst
+import com.example.game.ui.canvas.drawTutorialHandGuide
 import com.example.game.ui.canvas.drawVineLockOverlay
 import com.example.game.ui.canvas.drawWoodenRack
 import com.example.ui.theme.GoldGlow
@@ -93,6 +94,13 @@ fun GameBoardCanvas(
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
         label = "pulse_phase",
+    )
+    // Smooth 1.8s repeating loop for the Level 1 gloved tutorial hand + ghost sub-chain
+    val tutorialPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
+        label = "tutorial_hand_phase",
     )
 
     // Snappy landing spring bounce & mini-petal burst progress
@@ -337,14 +345,20 @@ fun GameBoardCanvas(
             } else emptyList()
 
             // 1. Valid Destination Pills & Active Hover Golden-Amber Glow (NO full outline around source column!)
-            if (activeMove != null) {
-                validTargets.forEach { targetIdx ->
+            val tutorialSpec = state.tutorialSpec
+            val highlightDestinations = when {
+                activeMove != null -> validTargets
+                tutorialSpec != null && !state.tutorialBannerPaused -> setOf(tutorialSpec.targetCol)
+                else -> emptySet()
+            }
+            if (highlightDestinations.isNotEmpty()) {
+                highlightDestinations.forEach { targetIdx ->
                     if (targetIdx !in ropeXs.indices) return@forEach
                     val rx = ropeXs[targetIdx]
                     val pillW = minOf(m.colWidth * 0.88f, m.flowerRadius * 2.48f)
                     val pillTop = m.ropeTopY - m.eyeletRadius * 0.30f
                     val pillBottom = m.ropeBottomY + m.ropeWidth * 2.0f
-                    val isHovered = activeMove.mode == MoveMode.DRAGGING && hoveredCol == targetIdx
+                    val isHovered = activeMove?.mode == MoveMode.DRAGGING && hoveredCol == targetIdx
 
                     if (isHovered) {
                         // Warm golden-amber hover glow
@@ -612,6 +626,31 @@ fun GameBoardCanvas(
                         isHighlighted = true,
                         pulsePhase = pulsePhase,
                         scaleMultiplier = 1.06f,
+                    )
+                }
+            }
+
+            // 12. Animated Level 1 Tutorial Gloved Hand + Ghost Chain (hidden immediately while player holds/drags!)
+            if (tutorialSpec != null &&
+                !state.tutorialBannerPaused &&
+                activeMove == null &&
+                bloomAnim == null &&
+                tutorialSpec.sourceCol in ribbons.indices &&
+                tutorialSpec.targetCol in ribbons.indices
+            ) {
+                val srcFlowers = ribbons[tutorialSpec.sourceCol].flowers
+                if (tutorialSpec.startIndex in srcFlowers.indices) {
+                    val tutChain = srcFlowers.slice(tutorialSpec.startIndex until srcFlowers.size)
+                    val srcPt = Offset(ropeXs[tutorialSpec.sourceCol], m.firstSlotY + tutorialSpec.startIndex * m.slotStep)
+                    val dstSlot = ribbons[tutorialSpec.targetCol].flowers.size.coerceAtMost(RIBBON_CAPACITY - 1)
+                    val dstPt = Offset(ropeXs[tutorialSpec.targetCol], m.firstSlotY + dstSlot * m.slotStep)
+                    drawTutorialHandGuide(
+                        sourceCenter = srcPt,
+                        targetCenter = dstPt,
+                        subChain = tutChain,
+                        slotStep = m.slotStep,
+                        flowerRadius = m.flowerRadius,
+                        phase = tutorialPhase,
                     )
                 }
             }

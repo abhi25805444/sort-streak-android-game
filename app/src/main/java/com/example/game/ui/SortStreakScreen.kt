@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -58,6 +59,7 @@ import com.example.game.model.GameTab
 import com.example.game.ui.components.BotanicalToastOverlay
 import com.example.game.ui.components.BottomBoosterBar
 import com.example.game.ui.components.ResetConfirmDialog
+import com.example.game.ui.components.RulesGuideDialog
 import com.example.game.ui.components.SettingsModal
 import com.example.game.ui.components.TopHud
 import com.example.game.ui.components.VictoryModal
@@ -164,6 +166,12 @@ private fun GamePlayContent(
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val tutorialSpec = state.tutorialSpec
+            val isHoldingTutorialSource = state.activeMove != null &&
+                tutorialSpec != null &&
+                state.activeMove.sourceCol == tutorialSpec.sourceCol &&
+                state.activeMove.startIndex == tutorialSpec.startIndex
+
             TopHud(
                 activeTab = state.activeTab,
                 levelNumber = state.levelNumber,
@@ -173,7 +181,11 @@ private fun GamePlayContent(
                 moves = state.moves,
                 coins = state.coins,
                 soundEnabled = state.soundEnabled,
+                tutorialStep = state.tutorialStep,
+                tutorialBannerPaused = state.tutorialBannerPaused,
+                isHoldingTutorialSource = isHoldingTutorialSource,
                 onBackHome = viewModel::returnToHome,
+                onOpenGuide = viewModel::onOpenGuide,
                 onToggleSound = viewModel::onToggleSound,
                 onRestart = viewModel::onRestartClicked,
             )
@@ -275,14 +287,30 @@ private fun GamePlayContent(
                 }
             }
 
-            BottomBoosterBar(
-                undosRemaining = state.undosRemaining,
-                canUndo = state.canUndo,
-                extraBuffersRemaining = state.extraBuffersRemaining,
-                onHintClick = viewModel::onHintClicked,
-                onUndoClick = viewModel::onUndoClicked,
-                onAddBufferClick = viewModel::onAddBufferClicked,
-            )
+            // Reserved bottom booster bar slot guarantees zero vertical shift when revealed at Step 4
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(94.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = state.showBoosterBar,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut(),
+                ) {
+                    BottomBoosterBar(
+                        undosRemaining = state.undosRemaining,
+                        canUndo = state.canUndo,
+                        extraBuffersRemaining = state.extraBuffersRemaining,
+                        areBoostersLockedLv2 = state.areBoostersLockedLv2,
+                        onHintClick = viewModel::onHintClicked,
+                        onUndoClick = viewModel::onUndoClicked,
+                        onAddBufferClick = viewModel::onAddBufferClicked,
+                        onResetClick = viewModel::onRestartClicked,
+                    )
+                }
+            }
         }
 
         if (state.showVictoryModal) {
@@ -319,6 +347,9 @@ private fun GamePlayContent(
                     }
                 },
             )
+        }
+        if (state.showGuideDialog) {
+            RulesGuideDialog(onDismiss = viewModel::onDismissGuide)
         }
     }
 }

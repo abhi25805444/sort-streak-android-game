@@ -11,6 +11,15 @@
     <string name="booster_hint">Hint</string>
     <string name="booster_undo">Undo</string>
     <string name="booster_rope">Buffer</string>
+    <string name="booster_reset">Reset</string>
+    <string name="booster_locked_lv2">Lv.2</string>
+    <string name="cd_guide">How to play</string>
+    <string name="guide_title">How to Play</string>
+    <string name="guide_rule_1">Grab any flower to lift its chain</string>
+    <string name="guide_rule_2">Match same colors or park on White</string>
+    <string name="guide_rule_3">Fill Colored Pots with 6 matching blooms</string>
+    <string name="guide_got_it">Got it</string>
+    <string name="msg_new_pot_sliding_in">New pot sliding in!</string>
     <string name="victory_impressive">IMPRESSIVE!</string>
     <string name="victory_stat_time">Time</string>
     <string name="victory_stat_steps">Steps</string>

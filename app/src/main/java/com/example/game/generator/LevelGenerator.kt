@@ -12,41 +12,103 @@ import java.util.Locale
 import kotlin.random.Random
 
 /**
- * Generates guaranteed softlock-free levels featuring Spider-Solitaire sub-chain sorting,
- * White Buffer pots, Colored Target pots, sliding queued pots pre-loaded with mixed stacks,
- * all 8 custom flower species, mystery flowers, and vine locks.
- *
- * ZERO-SOFTLOCK INVARIANT:
- * - Active colored pots hold all 6 flowers of each initial active color mixed across them,
- *   while the White Buffer starts completely empty (6 free slots!).
- * - Queued pots are partitioned into balanced waves (each color appears EXACTLY 6 times
- *   inside its wave), so every time pots slide in from the right, all colors stay solvable.
+ * Generates guaranteed softlock-free levels featuring:
+ * - Hand-crafted 5-step Level 1 Tutorial board (4 colors, 0 queued pots).
+ * - Controlled chunking / fragmentation progression for Levels 2+ so early levels
+ *   feel calm and rewarding before ramping gradually into conveyor queue puzzles.
+ * - Strict mathematical invariant: every target pot color appears EXACTLY 6 times
+ *   per pot instance across (initialActiveRibbons + queuedPots), and no ribbon
+ *   exceeds 6 flowers or starts already completed.
  */
 object LevelGenerator {
+
+    private enum class ChunkProfile {
+        HIGH,          // Level 2: [3,2,1], [2,2,2], [3,3]
+        MEDIUM_HIGH,   // Level 3: mostly pairs [2,2,2], [2,2,1,1]
+        MEDIUM,        // Level 4: [2,2,1,1], [2,1,1,1,1]
+        MIXED_50,      // Levels 5-6: ~50% chunked
+        LIGHT_30,      // Levels 7-8: ~30% chunked
+        EXPERT,        // Levels 9+: mostly singles with rare pairs
+    }
 
     private data class QueueLevelConfig(
         val totalTargets: Int,
         val initialActiveTargets: Int,
         val mysteryCount: Int,
         val lockCount: Int,
+        val chunkProfile: ChunkProfile,
+        val weightInitialColors: Boolean = false,
     )
 
     private fun configForLevel(levelNumber: Int): QueueLevelConfig = when (levelNumber) {
-        1 -> QueueLevelConfig(totalTargets = 3, initialActiveTargets = 3, mysteryCount = 0, lockCount = 0)
-        2 -> QueueLevelConfig(totalTargets = 4, initialActiveTargets = 3, mysteryCount = 0, lockCount = 0)
-        3 -> QueueLevelConfig(totalTargets = 5, initialActiveTargets = 3, mysteryCount = 1, lockCount = 0)
-        4 -> QueueLevelConfig(totalTargets = 6, initialActiveTargets = 3, mysteryCount = 1, lockCount = 0)
-        5 -> QueueLevelConfig(totalTargets = 6, initialActiveTargets = 4, mysteryCount = 2, lockCount = 1)
-        6 -> QueueLevelConfig(totalTargets = 7, initialActiveTargets = 4, mysteryCount = 2, lockCount = 1)
-        7 -> QueueLevelConfig(totalTargets = 8, initialActiveTargets = 4, mysteryCount = 2, lockCount = 1)
-        8 -> QueueLevelConfig(totalTargets = 8, initialActiveTargets = 4, mysteryCount = 3, lockCount = 1)
+        1 -> QueueLevelConfig(
+            totalTargets = 4,
+            initialActiveTargets = 4,
+            mysteryCount = 0,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.HIGH,
+        )
+        2 -> QueueLevelConfig(
+            totalTargets = 4,
+            initialActiveTargets = 4,
+            mysteryCount = 0,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.HIGH,
+        )
+        3 -> QueueLevelConfig(
+            totalTargets = 5,
+            initialActiveTargets = 5,
+            mysteryCount = 0,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.MEDIUM_HIGH,
+        )
+        4 -> QueueLevelConfig(
+            totalTargets = 6,
+            initialActiveTargets = 5,
+            mysteryCount = 1,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.MEDIUM,
+            weightInitialColors = true,
+        )
+        5 -> QueueLevelConfig(
+            totalTargets = 7,
+            initialActiveTargets = 5,
+            mysteryCount = 1,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.MIXED_50,
+            weightInitialColors = true,
+        )
+        6 -> QueueLevelConfig(
+            totalTargets = 7,
+            initialActiveTargets = 5,
+            mysteryCount = 2,
+            lockCount = 1,
+            chunkProfile = ChunkProfile.MIXED_50,
+            weightInitialColors = true,
+        )
+        7 -> QueueLevelConfig(
+            totalTargets = 8,
+            initialActiveTargets = 5,
+            mysteryCount = 2,
+            lockCount = 1,
+            chunkProfile = ChunkProfile.LIGHT_30,
+        )
+        8 -> QueueLevelConfig(
+            totalTargets = 8,
+            initialActiveTargets = 5,
+            mysteryCount = 2,
+            lockCount = 1,
+            chunkProfile = ChunkProfile.LIGHT_30,
+        )
         else -> {
-            val cycle = (levelNumber - 1) % 3
+            // Levels 9+: 9 to 10+ target pots (4–5 queued pots)
+            val total = if (levelNumber <= 10) 9 else if (levelNumber % 3 == 0) 10 else 9
             QueueLevelConfig(
-                totalTargets = if (cycle == 0) 6 else 8,
-                initialActiveTargets = 4,
+                totalTargets = total,
+                initialActiveTargets = 5,
                 mysteryCount = 2 + (levelNumber % 2),
-                lockCount = if (levelNumber >= 5) 1 else 0,
+                lockCount = 1,
+                chunkProfile = ChunkProfile.EXPERT,
             )
         }
     }
@@ -60,9 +122,10 @@ object LevelGenerator {
         val seed = dateKey.hashCode().toLong() * 37L + 9187L
         val cfg = QueueLevelConfig(
             totalTargets = 6,
-            initialActiveTargets = 3,
+            initialActiveTargets = 4,
             mysteryCount = 2,
             lockCount = 1,
+            chunkProfile = ChunkProfile.MEDIUM,
         )
         return buildLevel(
             levelNumber = 0,
@@ -75,6 +138,9 @@ object LevelGenerator {
 
     fun generateLevel(levelNumber: Int): PuzzleLevel {
         val safeLevel = levelNumber.coerceAtLeast(1)
+        if (safeLevel == 1) {
+            return buildHandCraftedLevelOne()
+        }
         val cfg = configForLevel(safeLevel)
         val seed = safeLevel.toLong() * 11047L + 2719L
         return buildLevel(
@@ -83,6 +149,108 @@ object LevelGenerator {
             seed = seed,
             isDaily = false,
             dailyDateKey = null,
+        )
+    }
+
+    /**
+     * Exact hand-crafted Level 1 board for the 5-step interactive tutorial:
+     * - Col 0 (White Buffer Pot): empty
+     * - Col 1 (Red Target Pot):    [BLUE, BLUE, BLUE, RED, RED, YELLOW]
+     * - Col 2 (Blue Target Pot):   [BLUE, BLUE, BLUE, YELLOW, YELLOW, RED]
+     * - Col 3 (Yellow Target Pot): [RED, GREEN, GREEN, GREEN, GREEN, GREEN]
+     * - Col 4 (Green Target Pot):  [GREEN, RED, YELLOW, RED, YELLOW, YELLOW]
+     *
+     * Exact counts: 6 Royal Blue, 6 Red, 6 Yellow, 6 Green = 24 flowers total.
+     */
+    private fun buildHandCraftedLevelOne(): PuzzleLevel {
+        var flowerId = 1001L
+        var slotId = 101L
+
+        fun toFlowers(colors: List<FlowerColor>) = colors.map { c -> Flower(id = flowerId++, color = c) }
+
+        val whiteBuffer = RibbonSlot(
+            id = slotId++,
+            kind = PotKind.WHITE_BUFFER,
+            targetColor = null,
+            flowers = emptyList(),
+        )
+        val redPot = RibbonSlot(
+            id = slotId++,
+            kind = PotKind.COLORED_TARGET,
+            targetColor = FlowerColor.RED,
+            flowers = toFlowers(
+                listOf(
+                    FlowerColor.DARK_BLUE,
+                    FlowerColor.DARK_BLUE,
+                    FlowerColor.DARK_BLUE,
+                    FlowerColor.RED,
+                    FlowerColor.RED,
+                    FlowerColor.YELLOW,
+                )
+            ),
+        )
+        val bluePot = RibbonSlot(
+            id = slotId++,
+            kind = PotKind.COLORED_TARGET,
+            targetColor = FlowerColor.DARK_BLUE,
+            flowers = toFlowers(
+                listOf(
+                    FlowerColor.DARK_BLUE,
+                    FlowerColor.DARK_BLUE,
+                    FlowerColor.DARK_BLUE,
+                    FlowerColor.YELLOW,
+                    FlowerColor.YELLOW,
+                    FlowerColor.RED,
+                )
+            ),
+        )
+        val yellowPot = RibbonSlot(
+            id = slotId++,
+            kind = PotKind.COLORED_TARGET,
+            targetColor = FlowerColor.YELLOW,
+            flowers = toFlowers(
+                listOf(
+                    FlowerColor.RED,
+                    FlowerColor.GREEN,
+                    FlowerColor.GREEN,
+                    FlowerColor.GREEN,
+                    FlowerColor.GREEN,
+                    FlowerColor.GREEN,
+                )
+            ),
+        )
+        val greenPot = RibbonSlot(
+            id = slotId++,
+            kind = PotKind.COLORED_TARGET,
+            targetColor = FlowerColor.GREEN,
+            flowers = toFlowers(
+                listOf(
+                    FlowerColor.GREEN,
+                    FlowerColor.RED,
+                    FlowerColor.YELLOW,
+                    FlowerColor.RED,
+                    FlowerColor.YELLOW,
+                    FlowerColor.YELLOW,
+                )
+            ),
+        )
+
+        val chosenColors = listOf(
+            FlowerColor.RED,
+            FlowerColor.DARK_BLUE,
+            FlowerColor.YELLOW,
+            FlowerColor.GREEN,
+        )
+
+        return PuzzleLevel(
+            levelNumber = 1,
+            isDaily = false,
+            dailyDateKey = null,
+            allTargetColors = chosenColors,
+            initialActiveRibbons = listOf(whiteBuffer, redPot, bluePot, yellowPot, greenPot),
+            queuedPots = emptyList(),
+            totalTargetPots = chosenColors.size,
+            keyPotColors = emptySet(),
         )
     }
 
@@ -97,25 +265,68 @@ object LevelGenerator {
         var flowerId = (if (isDaily) 80000L else levelNumber * 1000L) + 1L
         var slotId = (if (isDaily) 8000L else levelNumber * 100L) + 1L
 
-        // Pick distinct flower species from all 8 custom species
-        val allSpecies = FlowerColor.entries.toList()
-        val chosenColors = if (levelNumber == 1 && !isDaily) {
-            listOf(FlowerColor.LIGHT_BLUE, FlowerColor.PINK, FlowerColor.YELLOW)
+        // Pick distinct species first; for Levels 9+ (>8 targets), add extra bloom waves
+        val allSpecies = FlowerColor.entries.toList().shuffled(rng)
+        val chosenColors = if (config.totalTargets <= allSpecies.size) {
+            allSpecies.take(config.totalTargets)
         } else {
-            allSpecies.shuffled(rng).take(config.totalTargets)
+            val extraCount = config.totalTargets - allSpecies.size
+            allSpecies + allSpecies.shuffled(rng).take(extraCount)
         }
 
         val initialColors = chosenColors.take(config.initialActiveTargets)
         val queuedColors = chosenColors.drop(config.initialActiveTargets)
 
-        // 1. Build initial active wave: all 6 flowers of each initial target color, mixed richly!
-        val initialStacks = buildMixedStacks(
-            colors = initialColors,
-            rng = rng,
-            levelDifficulty = if (isDaily) 4 else levelNumber,
-        )
+        // Generate all stacks across initial + queued together if weighting is enabled,
+        // otherwise partition cleanly in balanced waves to keep solvability crystal clear.
+        val (initialStacks, queuedStacks) = if (config.weightInitialColors && queuedColors.isNotEmpty()) {
+            buildWeightedShelfAndQueueStacks(
+                initialColors = initialColors,
+                queuedColors = queuedColors,
+                profile = config.chunkProfile,
+                rng = rng,
+            )
+        } else {
+            val init = buildChunkedStacks(initialColors, config.chunkProfile, rng)
+            val qList = mutableListOf<List<FlowerColor>>()
+            var qCursor = 0
+            while (qCursor < queuedColors.size) {
+                val remaining = queuedColors.size - qCursor
+                val waveSize = when {
+                    remaining >= 4 -> 2
+                    remaining == 3 -> 3
+                    remaining == 2 -> 2
+                    else -> 1
+                }
+                val waveColors = queuedColors.subList(qCursor, qCursor + waveSize)
+                if (waveSize == 1) {
+                    // Single queued pot should still avoid starting already complete: swap 1 pair with init if possible
+                    qList.add(List(RIBBON_CAPACITY) { waveColors[0] })
+                } else {
+                    qList.addAll(buildChunkedStacks(waveColors, config.chunkProfile, rng))
+                }
+                qCursor += waveSize
+            }
+            init.toMutableList() to qList
+        }
 
-        // Always provide 1 empty White Buffer Pot at slot 0 (far left) for effortless sub-chain staging
+        // Extra safety check: if any queued pot happened to end up pure (all 6 same), swap 1 flower with an initial pot
+        val mutableInit = initialStacks.map { it.toMutableList() }.toMutableList()
+        val mutableQueue = queuedStacks.map { it.toMutableList() }.toMutableList()
+        for (qIdx in mutableQueue.indices) {
+            if (mutableQueue[qIdx].distinct().size == 1 && mutableInit.isNotEmpty()) {
+                val targetInit = qIdx % mutableInit.size
+                val qColor = mutableQueue[qIdx][0]
+                val swapIdx = mutableInit[targetInit].indexOfLast { it != qColor }
+                if (swapIdx >= 0) {
+                    val temp = mutableInit[targetInit][swapIdx]
+                    mutableInit[targetInit][swapIdx] = mutableQueue[qIdx][RIBBON_CAPACITY - 1]
+                    mutableQueue[qIdx][RIBBON_CAPACITY - 1] = temp
+                }
+            }
+        }
+
+        // Build active ribbons with 1 empty White Buffer Pot at slot 0
         val activeRibbons = mutableListOf<RibbonSlot>()
         activeRibbons.add(
             RibbonSlot(
@@ -127,7 +338,7 @@ object LevelGenerator {
         )
 
         initialColors.forEachIndexed { idx, targetColor ->
-            val flList = initialStacks[idx].map { c -> Flower(id = flowerId++, color = c) }
+            val flList = mutableInit[idx].map { c -> Flower(id = flowerId++, color = c) }
             activeRibbons.add(
                 RibbonSlot(
                     id = slotId++,
@@ -138,38 +349,17 @@ object LevelGenerator {
             )
         }
 
-        // 2. Build sliding queued pots pre-loaded with mixed stacks (balanced by wave -> zero softlock!)
-        val queuedPots = mutableListOf<RibbonSlot>()
-        var qCursor = 0
-        while (qCursor < queuedColors.size) {
-            val remaining = queuedColors.size - qCursor
-            val waveSize = when {
-                remaining >= 4 -> 2
-                remaining == 3 -> 3
-                remaining == 2 -> 2
-                else -> 1
-            }
-            val waveColors = queuedColors.subList(qCursor, qCursor + waveSize)
-            val waveStacks = buildMixedStacks(
-                colors = waveColors,
-                rng = rng,
-                levelDifficulty = if (isDaily) 4 else levelNumber,
+        val queuedPots = queuedColors.mapIndexed { idx, targetColor ->
+            val flList = mutableQueue[idx].map { c -> Flower(id = flowerId++, color = c) }
+            RibbonSlot(
+                id = slotId++,
+                kind = PotKind.COLORED_TARGET,
+                targetColor = targetColor,
+                flowers = flList,
             )
-            waveColors.forEachIndexed { idx, targetColor ->
-                val flList = waveStacks[idx].map { c -> Flower(id = flowerId++, color = c) }
-                queuedPots.add(
-                    RibbonSlot(
-                        id = slotId++,
-                        kind = PotKind.COLORED_TARGET,
-                        targetColor = targetColor,
-                        flowers = flList,
-                    )
-                )
-            }
-            qCursor += waveSize
         }
 
-        // 3. Place optional vine lock strictly on an initial active colored pot (key color in initialColors!)
+        // Place optional vine lock strictly on an initial active colored pot (key color in initialColors!)
         val keyPotColors = mutableSetOf<FlowerColor>()
         if (config.lockCount > 0 && initialColors.size >= 2) {
             val keyColor = initialColors.first()
@@ -189,10 +379,8 @@ object LevelGenerator {
                 val targetRibbon = activeRibbons[rIdx]
                 val updatedFlowers = targetRibbon.flowers.toMutableList()
                 updatedFlowers[sIdx] = updatedFlowers[sIdx].copy(lockKeyColor = keyColor)
-                activeRibbons[rIdx] = targetRibbon.copy(
-                    flowers = updatedFlowers,
-                )
-                // Mark the corresponding key pot
+                activeRibbons[rIdx] = targetRibbon.copy(flowers = updatedFlowers)
+
                 val keyPotIdx = activeRibbons.indexOfFirst { it.targetColor == keyColor }
                 if (keyPotIdx >= 0) {
                     activeRibbons[keyPotIdx] = activeRibbons[keyPotIdx].copy(isKeyPot = true)
@@ -201,7 +389,7 @@ object LevelGenerator {
             }
         }
 
-        // 4. Place mystery flowers on hidden non-bottom, non-locked positions across active ribbons
+        // Place mystery flowers on hidden non-bottom, non-locked slots
         if (config.mysteryCount > 0) {
             val mCandidates = mutableListOf<Pair<Int, Int>>()
             for (rIdx in activeRibbons.indices) {
@@ -238,54 +426,153 @@ object LevelGenerator {
     }
 
     /**
-     * Distributes EXACTLY 6 flowers of each color in [colors] across [colors.size] stacks
-     * of size 6, guaranteeing no stack starts already solved as 6 identical flowers
-     * (unless single-color wave of size 1, where we leave 1 split or accept as final gift pot).
+     * Weighted initial board + queue distribution (used for Levels 4–6):
+     * Builds initial active pots cleanly with chunking so the first Full Bloom happens quickly,
+     * then swaps a small pair (1–2 flowers) between the initial wave and each queued pot so
+     * NO queued pot starts completed and every color still sums to exactly 6 * potCount.
      */
-    private fun buildMixedStacks(
-        colors: List<FlowerColor>,
+    private fun buildWeightedShelfAndQueueStacks(
+        initialColors: List<FlowerColor>,
+        queuedColors: List<FlowerColor>,
+        profile: ChunkProfile,
         rng: Random,
-        levelDifficulty: Int,
+    ): Pair<List<MutableList<FlowerColor>>, List<MutableList<FlowerColor>>> {
+        val initStacks = buildChunkedStacks(initialColors, profile, rng).map { it.toMutableList() }.toMutableList()
+        val qStacks = if (queuedColors.size == 1) {
+            mutableListOf(MutableList(RIBBON_CAPACITY) { queuedColors[0] })
+        } else {
+            buildChunkedStacks(queuedColors, profile, rng).map { it.toMutableList() }.toMutableList()
+        }
+
+        // Blend 2 flowers from the first queued pot into the last two active pots so
+        // the first Full Bloom happens fast while keeping queued pot unsolved & mixed!
+        val firstQ = qStacks[0]
+        val swaps = minOf(2, initStacks.size)
+        for (i in 0 until swaps) {
+            val activeIdx = initStacks.lastIndex - i
+            val activeStack = initStacks[activeIdx]
+            // Avoid disturbing the very first active pot color (often key color)
+            if (activeIdx == 0) continue
+            val fActive = activeStack[activeStack.lastIndex]
+            val fQueue = firstQ[i]
+            if (fActive != fQueue) {
+                activeStack[activeStack.lastIndex] = fQueue
+                firstQ[i] = fActive
+            }
+        }
+        return initStacks to qStacks
+    }
+
+    /**
+     * Controlled chunking / fragmentation stack builder:
+     * Breaks each color's 6 flowers into inviting grouped runs according to [profile],
+     * distributes them across [colors.size] stacks of size 6, and ensures ZERO stacks
+     * start already completed (6 matching flowers).
+     */
+    private fun buildChunkedStacks(
+        colors: List<FlowerColor>,
+        profile: ChunkProfile,
+        rng: Random,
     ): List<List<FlowerColor>> {
         if (colors.size == 1) {
             return listOf(List(RIBBON_CAPACITY) { colors[0] })
         }
 
-        // Create balanced pool: 6 of each color
-        val pool = mutableListOf<FlowerColor>()
-        colors.forEach { c ->
-            repeat(RIBBON_CAPACITY) { pool.add(c) }
-        }
+        // Build chunks for each target color (each color sums to exactly 6)
+        data class ColorChunk(val color: FlowerColor, val size: Int)
 
-        // For gentle level 1, craft inviting 2-3 flower matching runs so drag sub-chains feel amazing!
-        if (levelDifficulty <= 1 && colors.size == 3) {
-            val (a, b, c) = colors
-            return listOf(
-                listOf(a, a, a, b, b, c),
-                listOf(b, b, c, c, c, a),
-                listOf(c, c, a, a, b, b),
-            )
-        }
-
-        // Retry shuffle until every stack is well-mixed (no stack starts completely pure!)
-        repeat(40) {
-            pool.shuffle(rng)
-            val stacks = List(colors.size) { i ->
-                pool.subList(i * RIBBON_CAPACITY, (i + 1) * RIBBON_CAPACITY).toList()
+        repeat(45) {
+            val chunks = mutableListOf<ColorChunk>()
+            colors.forEach { color ->
+                val pattern = chunkPatternForProfile(profile, rng)
+                pattern.forEach { sz -> chunks.add(ColorChunk(color, sz)) }
             }
-            val anyPure = stacks.any { s -> s.distinct().size == 1 }
-            val anyMatchesAllTarget = stacks.indices.any { i -> stacks[i].all { it == colors[i] } }
-            if (!anyPure && !anyMatchesAllTarget) {
-                return stacks
+            // Place larger chunks first with random tie-breaking so packing succeeds cleanly
+            chunks.sortWith(compareByDescending<ColorChunk> { it.size }.thenBy { rng.nextInt() })
+
+            val bins = List(colors.size) { mutableListOf<FlowerColor>() }
+            var failed = false
+            for (chunk in chunks) {
+                val eligible = bins.indices.filter { idx ->
+                    val b = bins[idx]
+                    val fits = b.size + chunk.size <= RIBBON_CAPACITY
+                    // Prefer mixing colors; avoid making a bin pure of a single color
+                    val wouldMakePure = b.all { it == chunk.color } && b.size + chunk.size == RIBBON_CAPACITY
+                    fits && !wouldMakePure
+                }
+                if (eligible.isEmpty()) {
+                    failed = true
+                    break
+                }
+                // Bias slightly toward bins that don't yet end with the same color or have room for variety
+                val diffColorBins = eligible.filter { idx ->
+                    bins[idx].isEmpty() || bins[idx].last() != chunk.color
+                }
+                val chosenBin = if (diffColorBins.isNotEmpty() && (profile != ChunkProfile.HIGH || rng.nextFloat() < 0.75f)) {
+                    diffColorBins.random(rng)
+                } else {
+                    eligible.random(rng)
+                }
+                repeat(chunk.size) { bins[chosenBin].add(chunk.color) }
+            }
+
+            if (!failed && bins.all { it.size == RIBBON_CAPACITY }) {
+                val anyPure = bins.any { it.distinct().size == 1 }
+                val anyTargetAlreadyComplete = bins.indices.any { i -> bins[i].all { it == colors[i] } }
+                if (!anyPure && !anyTargetAlreadyComplete) {
+                    return bins.map { it.toList() }
+                }
             }
         }
 
-        // Guaranteed cyclic mix fallback
-        return List(colors.size) { i ->
-            val c = colors[i]
-            val next = colors[(i + 1) % colors.size]
-            val prev = colors[(i + colors.size - 1) % colors.size]
-            listOf(c, c, prev, next, c, next)
+        // Guaranteed deterministic chunked cyclic fallback (never starts completed!)
+        return when (profile) {
+            ChunkProfile.HIGH, ChunkProfile.MEDIUM_HIGH -> List(colors.size) { i ->
+                val c = colors[i]
+                val next = colors[(i + 1) % colors.size]
+                val prev = colors[(i + colors.size - 1) % colors.size]
+                listOf(prev, prev, c, c, next, next)
+            }
+            else -> List(colors.size) { i ->
+                val c = colors[i]
+                val next = colors[(i + 1) % colors.size]
+                val prev = colors[(i + colors.size - 1) % colors.size]
+                listOf(c, c, prev, next, c, next)
+            }
+        }
+    }
+
+    private fun chunkPatternForProfile(profile: ChunkProfile, rng: Random): List<Int> = when (profile) {
+        ChunkProfile.HIGH -> when (rng.nextInt(3)) {
+            0 -> listOf(3, 2, 1)
+            1 -> listOf(2, 2, 2)
+            else -> listOf(3, 3)
+        }
+        ChunkProfile.MEDIUM_HIGH -> when (rng.nextInt(4)) {
+            0 -> listOf(2, 2, 2)
+            1 -> listOf(2, 2, 1, 1)
+            2 -> listOf(2, 2, 1, 1)
+            else -> listOf(3, 2, 1)
+        }
+        ChunkProfile.MEDIUM -> when (rng.nextInt(3)) {
+            0 -> listOf(2, 2, 1, 1)
+            1 -> listOf(2, 1, 1, 1, 1)
+            else -> listOf(2, 2, 1, 1)
+        }
+        ChunkProfile.MIXED_50 -> if (rng.nextBoolean()) {
+            listOf(2, 2, 1, 1)
+        } else {
+            listOf(2, 1, 1, 1, 1)
+        }
+        ChunkProfile.LIGHT_30 -> if (rng.nextFloat() < 0.30f) {
+            listOf(2, 1, 1, 1, 1)
+        } else {
+            listOf(1, 1, 1, 1, 1, 1)
+        }
+        ChunkProfile.EXPERT -> if (rng.nextFloat() < 0.18f) {
+            listOf(2, 1, 1, 1, 1)
+        } else {
+            listOf(1, 1, 1, 1, 1, 1)
         }
     }
 }

@@ -109,6 +109,21 @@ data class LockBreakAnim(
     val keyColor: FlowerColor,
 )
 
+data class TutorialGuideSpec(
+    val step: Int,
+    val sourceCol: Int,
+    val startIndex: Int,
+    val targetCol: Int,
+)
+
+fun tutorialSpecForStep(step: Int?): TutorialGuideSpec? = when (step) {
+    0 -> TutorialGuideSpec(step = 0, sourceCol = 1, startIndex = 3, targetCol = 0)
+    1 -> TutorialGuideSpec(step = 1, sourceCol = 2, startIndex = 3, targetCol = 0)
+    2 -> TutorialGuideSpec(step = 2, sourceCol = 1, startIndex = 0, targetCol = 2)
+    3 -> TutorialGuideSpec(step = 3, sourceCol = 2, startIndex = 0, targetCol = 1)
+    else -> null
+}
+
 data class GameUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
     val activeTab: GameTab = GameTab.LEVEL,
@@ -123,6 +138,8 @@ data class GameUiState(
     val activeMove: ActiveMove? = null,
     val hoveredCol: Int? = null,
     val validDropTargets: Set<Int> = emptySet(),
+    val tutorialStep: Int? = null,
+    val tutorialBannerPaused: Boolean = false,
     val moves: Int = 0,
     val elapsedSeconds: Int = 0,
     val bloomComboCount: Int = 0,
@@ -142,6 +159,7 @@ data class GameUiState(
     val activeHint: HintSubChainMove? = null,
     val isStuck: Boolean = false,
     val showSettingsModal: Boolean = false,
+    val showGuideDialog: Boolean = false,
     val showRestartConfirm: Boolean = false,
     val showResetConfirm: Boolean = false,
     val showVictoryModal: Boolean = false,
@@ -163,6 +181,15 @@ data class GameUiState(
 ) {
     val chestProgressOutOf10: Int
         get() = if (lastChestUnlocked) CHEST_INTERVAL_LEVELS else (levelsCompletedTotal % CHEST_INTERVAL_LEVELS)
+
+    val tutorialSpec: TutorialGuideSpec?
+        get() = tutorialSpecForStep(tutorialStep)
+
+    val areBoostersLockedLv2: Boolean
+        get() = activeTab == GameTab.LEVEL && levelNumber == 1
+
+    val showBoosterBar: Boolean
+        get() = !(activeTab == GameTab.LEVEL && levelNumber == 1 && tutorialStep != null && tutorialStep in 0..3)
 }
 
 sealed interface GameHapticEvent {
@@ -186,12 +213,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val history = ArrayDeque<GameBoardSnapshot>()
     private var timerJob: Job? = null
     private var toastJob: Job? = null
+    private var tutorialJob: Job? = null
     private var animSeq = 1L
     private var toastSeq = 1L
     private var extraSlotId = 990000L
     private var isAnimating = false
     private var savedCampaignLevel = 1
     private var marimbaChainStep = 0
+    private var hasShownQueueIncomingTip = false
 
     init {
         viewModelScope.launch {
@@ -256,20 +285,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun loadLevel(levelNumber: Int, isDaily: Boolean) {
         stopTimer()
         toastJob?.cancel()
+        tutorialJob?.cancel()
         isAnimating = false
         history.clear()
         marimbaChainStep = 0
+        hasShownQueueIncomingTip = false
         _uiState.update {
             it.copy(
                 isLoading = true,
                 showVictoryModal = false,
                 showRestartConfirm = false,
+                showGuideDialog = false,
                 activeToast = null,
                 landingJuice = null,
                 fullBloomAnim = null,
                 activeMove = null,
                 hoveredCol = null,
                 validDropTargets = emptySet(),
+                tutorialStep = null,
+                tutorialBannerPaused = false,
                 activeHint = null,
             )
         }
@@ -283,6 +317,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 savedCampaignLevel = puzzle.levelNumber
                 preferences.saveCurrentLevel(puzzle.levelNumber)
             }
+            val startTutorialStep = if (!isDaily && puzzle.levelNumber == 1) 0 else null
             _uiState.update { s ->
                 s.copy(
                     isLoading = false,
@@ -293,6 +328,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     queuedPots = puzzle.queuedPots,
                     completedShelfPots = emptyList(),
                     totalTargetPots = puzzle.totalTargetPots,
+                    tutorialStep = startTutorialStep,
+                    tutorialBannerPaused = false,
                     moves = 0,
                     elapsedSeconds = 0,
                     bloomComboCount = 0,
@@ -337,10 +374,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun canStartMoveFrom(col: Int, startIndex: Int): Boolean {
         val state = _uiState.value
-        if (state.isLoading || state.showVictoryModal || isAnimating) return false
+        if (state.isLoading || state.showVictoryModal || isAnimating || state.tutorialBannerPaused) return false
         if (col !in state.activeRibbons.indices) return false
         val ribbon = state.activeRibbons[col]
         if (startIndex !in ribbon.flowers.indices) return false
+        // Gently restrict source during guided tutorial steps 0..3 so sequence never breaks
+        val spec = state.tutorialSpec
+        if (spec != null && (col != spec.sourceCol || startIndex != spec.startIndex)) {
+            return false
+        }
         if (!canPickupSubChain(ribbon, startIndex)) {
             triggerLockedFeedback(col)
             return false
@@ -359,7 +401,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val state = _uiState.value
         if (!canStartMoveFrom(sourceCol, startIndex)) return
-        val valid = getValidDropTargets(state.activeRibbons, sourceCol, startIndex)
+        val spec = state.tutorialSpec
+        val valid = if (spec != null) {
+            setOf(spec.targetCol)
+        } else {
+            getValidDropTargets(state.activeRibbons, sourceCol, startIndex)
+        }
         soundSynth.playPickup()
         emitHaptic(GameHapticEvent.LightTap)
         _uiState.update {
@@ -373,6 +420,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     currentOffset = currentOffset,
                     grabOffset = grabOffset,
                 ),
+                // Step 4 ("Now fill the rest!") fades out as soon as player starts their next move
+                tutorialStep = if (it.tutorialStep == 4) null else it.tutorialStep,
                 hoveredCol = hoveredCol?.takeIf { c -> c != sourceCol },
                 validDropTargets = valid,
             )
@@ -405,14 +454,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onTapSelectFlower(col: Int, startIndex: Int) {
         val state = _uiState.value
-        if (state.isLoading || state.showVictoryModal || isAnimating) return
+        if (state.isLoading || state.showVictoryModal || isAnimating || state.tutorialBannerPaused) return
         val cur = state.activeMove
         if (cur != null && cur.mode == MoveMode.SELECTED && cur.sourceCol == col && cur.startIndex == startIndex) {
             clearActiveMove()
             return
         }
         if (!canStartMoveFrom(col, startIndex)) return
-        val valid = getValidDropTargets(state.activeRibbons, col, startIndex)
+        val spec = state.tutorialSpec
+        val valid = if (spec != null) {
+            setOf(spec.targetCol)
+        } else {
+            getValidDropTargets(state.activeRibbons, col, startIndex)
+        }
         soundSynth.playPickup()
         emitHaptic(GameHapticEvent.LightTap)
         _uiState.update {
@@ -422,6 +476,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     startIndex = startIndex,
                     mode = MoveMode.SELECTED,
                 ),
+                tutorialStep = if (it.tutorialStep == 4) null else it.tutorialStep,
                 hoveredCol = null,
                 validDropTargets = valid,
             )
@@ -436,7 +491,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun attemptDrop(fromCol: Int, startIndex: Int, toCol: Int) {
         val state = _uiState.value
-        if (state.isLoading || state.showVictoryModal || isAnimating) {
+        if (state.isLoading || state.showVictoryModal || isAnimating || state.tutorialBannerPaused) {
+            clearActiveMove()
+            return
+        }
+
+        val spec = state.tutorialSpec
+        if (spec != null && (fromCol != spec.sourceCol || startIndex != spec.startIndex || toCol != spec.targetCol)) {
             clearActiveMove()
             return
         }
@@ -546,7 +607,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val readyIdx = newRibbons.indexOfFirst { it.isFullBloom() }
-        if (readyIdx < 0) {
+        val completedTutorialStep = state.tutorialStep
+        if (completedTutorialStep != null && completedTutorialStep in 0..3) {
+            // Handle smooth pauses between guided tutorial steps
+            if (completedTutorialStep == 2 && readyIdx >= 0) {
+                // Step 2 triggers Blue Pot Full Bloom; hide banner until bloom animation finishes
+                _uiState.update { it.copy(tutorialBannerPaused = true) }
+            } else {
+                val pauseMs = if (completedTutorialStep == 3) 260L else 450L
+                val nextStep = completedTutorialStep + 1
+                _uiState.update { it.copy(tutorialBannerPaused = true) }
+                tutorialJob?.cancel()
+                tutorialJob = viewModelScope.launch {
+                    delay(pauseMs)
+                    _uiState.update {
+                        if (it.tutorialStep == completedTutorialStep) {
+                            it.copy(tutorialStep = nextStep, tutorialBannerPaused = false)
+                        } else it
+                    }
+                }
+            }
+        } else if (readyIdx < 0) {
             when {
                 matchesOwnEmptyTarget -> showNotification(
                     text = "Perfect Match",
@@ -682,6 +763,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         delay(420L)
         _uiState.update { it.copy(shiftedFromIndex = null, incomingPotIndex = null) }
 
+        // Advance Tutorial Step 2 -> Step 3 strictly after Blue Pot bloom + pot re-centering finishes
+        if (_uiState.value.tutorialStep == 2) {
+            _uiState.update { it.copy(tutorialStep = 3, tutorialBannerPaused = false) }
+        } else if (incomingIdx != null && !hasShownQueueIncomingTip && unlockTargets.isEmpty()) {
+            hasShownQueueIncomingTip = true
+            showNotification(
+                text = "New pot sliding in!",
+                tier = ToastTier.SMOOTH_MOVE,
+                icon = Icons.Rounded.AutoAwesome,
+                durationMs = 1400L,
+            )
+        }
+
         if (updatedCompleted.size >= _uiState.value.totalTargetPots) {
             triggerVictory()
             isAnimating = false
@@ -758,6 +852,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onHintClicked() {
         val state = _uiState.value
         if (state.isLoading || state.showVictoryModal || isAnimating) return
+        if (state.areBoostersLockedLv2) return
         soundSynth.playBooster()
         emitHaptic(GameHapticEvent.LightTap)
         val hint = AStarSolver.findBestHint(state.activeRibbons)
@@ -783,6 +878,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onUndoClicked() {
         val state = _uiState.value
         if (state.isLoading || state.showVictoryModal || isAnimating) return
+        if (state.areBoostersLockedLv2) return
         if (history.isEmpty() || state.undosRemaining <= 0) {
             soundSynth.playInvalidDrop()
             return
@@ -814,6 +910,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onAddBufferClicked() {
         val state = _uiState.value
         if (state.isLoading || state.showVictoryModal || isAnimating) return
+        if (state.areBoostersLockedLv2) return
         if (state.extraBuffersRemaining <= 0) {
             soundSynth.playInvalidDrop()
             showNotification("Extra buffer already used", ToastTier.INVALID_MOVE, Icons.Rounded.WarningAmber, durationMs = 1500L)
@@ -870,6 +967,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onDismissSettings() {
         _uiState.update { it.copy(showSettingsModal = false) }
+    }
+
+    fun onOpenGuide() {
+        soundSynth.playBooster()
+        emitHaptic(GameHapticEvent.LightTap)
+        _uiState.update { it.copy(showGuideDialog = true) }
+    }
+
+    fun onDismissGuide() {
+        _uiState.update { it.copy(showGuideDialog = false) }
     }
 
     fun onToggleSound() {

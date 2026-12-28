@@ -10,6 +10,7 @@ import com.example.game.model.RibbonSlot
 import com.example.game.model.fullBloomBannerText
 import com.example.game.model.validateSubChainDrop
 import com.example.game.solver.AStarSolver
+import com.example.game.ui.tutorialSpecForStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -34,7 +35,7 @@ class SolverAndGeneratorTest {
             listOf(
                 Flower(1, FlowerColor.LIGHT_BLUE),
                 Flower(2, FlowerColor.PINK),
-                Flower(3, FlowerColor.YELLOW), // mixed tail starting at index 1 has head PINK!
+                Flower(3, FlowerColor.YELLOW),
             ),
         )
         val pinkTarget = RibbonSlot(
@@ -46,7 +47,7 @@ class SolverAndGeneratorTest {
                 Flower(5, FlowerColor.PINK),
                 Flower(6, FlowerColor.PINK),
                 Flower(7, FlowerColor.PINK),
-                Flower(8, FlowerColor.PINK), // size = 5 -> adding 2 exceeds capacity 6!
+                Flower(8, FlowerColor.PINK),
             ),
         )
         val greenTarget = RibbonSlot(
@@ -57,13 +58,9 @@ class SolverAndGeneratorTest {
         )
         val ribbons = listOf(whiteBuffer, mixedSource, pinkTarget, greenTarget)
 
-        // Dropping mixed sub-chain [PINK, YELLOW] onto EMPTY White Buffer is ALWAYS valid
         assertEquals(DropValidationResult.VALID, validateSubChainDrop(ribbons, 1, 1, 0))
-        // Dropping [PINK, YELLOW] onto PINK ribbon with size 5 -> 5 + 2 = 7 > 6 -> CAPACITY_EXCEEDED
         assertEquals(DropValidationResult.CAPACITY_EXCEEDED, validateSubChainDrop(ribbons, 1, 1, 2))
-        // Dropping [PINK, YELLOW] onto GREEN bottom -> COLOR_MISMATCH
         assertEquals(DropValidationResult.COLOR_MISMATCH, validateSubChainDrop(ribbons, 1, 1, 3))
-        // Dropping single [YELLOW] onto empty White Buffer -> VALID
         assertEquals(DropValidationResult.VALID, validateSubChainDrop(ribbons, 1, 2, 0))
     }
 
@@ -80,16 +77,94 @@ class SolverAndGeneratorTest {
     }
 
     @Test
-    fun generatedLevelsHaveExactSixFlowersPerColorAndInitialHint() {
-        for (lvl in 1..10) {
-            val puzzle = LevelGenerator.generateLevel(lvl)
-            val allFlowers = (puzzle.initialActiveRibbons + puzzle.queuedPots).flatMap { it.flowers }
-            val counts = allFlowers.groupingBy { it.color }.eachCount()
+    fun levelOneExactTutorialBoardAndChoreographySucceed() {
+        val lvl1 = LevelGenerator.generateLevel(1)
+        assertEquals(4, lvl1.totalTargetPots)
+        assertEquals(0, lvl1.queuedPots.size)
+        assertEquals(5, lvl1.initialActiveRibbons.size)
+        assertTrue(lvl1.initialActiveRibbons[0].isWhiteBuffer)
+        assertTrue(lvl1.initialActiveRibbons[0].isEmpty)
 
-            puzzle.allTargetColors.forEach { color ->
-                assertEquals("Level $lvl color $color must appear exactly 6 times", 6, counts[color])
+        // Play all 4 guided moves step by step
+        val board = lvl1.initialActiveRibbons.toMutableList()
+
+        // Step 0: Red Pot (1) idx 3 -> White Buffer (0)
+        val s0 = tutorialSpecForStep(0)!!
+        assertEquals(DropValidationResult.VALID, validateSubChainDrop(board, s0.sourceCol, s0.startIndex, s0.targetCol))
+        applyMove(board, s0.sourceCol, s0.startIndex, s0.targetCol)
+
+        // Step 1: Blue Pot (2) idx 3 -> White Buffer (0)
+        val s1 = tutorialSpecForStep(1)!!
+        assertEquals(DropValidationResult.VALID, validateSubChainDrop(board, s1.sourceCol, s1.startIndex, s1.targetCol))
+        applyMove(board, s1.sourceCol, s1.startIndex, s1.targetCol)
+
+        // Step 2: Red Pot (1) idx 0 -> Blue Pot (2) -> triggers Full Bloom on Blue Pot!
+        val s2 = tutorialSpecForStep(2)!!
+        assertEquals(DropValidationResult.VALID, validateSubChainDrop(board, s2.sourceCol, s2.startIndex, s2.targetCol))
+        applyMove(board, s2.sourceCol, s2.startIndex, s2.targetCol)
+        assertTrue("Blue Pot must reach Full Bloom at Step 2", board[2].isFullBloom())
+        board.removeAt(2) // Simulate bloom clearing & re-centering pots left
+
+        // Step 3: Yellow Pot (now col 2) idx 0 -> empty Red Pot (col 1)
+        val s3 = tutorialSpecForStep(3)!!
+        assertEquals(FlowerColor.YELLOW, board[s3.sourceCol].targetColor)
+        assertEquals(FlowerColor.RED, board[s3.targetCol].targetColor)
+        assertEquals(DropValidationResult.VALID, validateSubChainDrop(board, s3.sourceCol, s3.startIndex, s3.targetCol))
+    }
+
+    private fun applyMove(board: MutableList<RibbonSlot>, from: Int, startIdx: Int, to: Int) {
+        val src = board[from]
+        val dst = board[to]
+        val moving = src.flowers.subList(startIdx, src.flowers.size)
+        board[from] = src.copy(flowers = src.flowers.subList(0, startIdx))
+        board[to] = dst.copy(flowers = dst.flowers + moving)
+    }
+
+    @Test
+    fun generatedLevelsFollowProgressionTableAndExactInvariants() {
+        val expectedTargets = mapOf(
+            1 to (4 to 0),
+            2 to (4 to 0),
+            3 to (5 to 0),
+            4 to (6 to 1),
+            5 to (7 to 2),
+            6 to (7 to 2),
+            7 to (8 to 3),
+            8 to (8 to 3),
+        )
+
+        for (lvl in 1..12) {
+            val puzzle = LevelGenerator.generateLevel(lvl)
+            expectedTargets[lvl]?.let { (total, queued) ->
+                assertEquals("Level $lvl total targets", total, puzzle.totalTargetPots)
+                assertEquals("Level $lvl queued pots", queued, puzzle.queuedPots.size)
             }
-            assertEquals(puzzle.allTargetColors.size, puzzle.totalTargetPots)
+            if (lvl >= 9) {
+                assertTrue("Level $lvl should have 9+ targets", puzzle.totalTargetPots >= 9)
+                assertTrue("Level $lvl should have 4+ queued pots", puzzle.queuedPots.size >= 4)
+            }
+
+            // White Buffer starts empty on shelf
+            assertTrue("Level $lvl slot 0 must be empty White Buffer", puzzle.initialActiveRibbons[0].isWhiteBuffer && puzzle.initialActiveRibbons[0].isEmpty)
+
+            // Every pot / ribbon obeys capacity 6 and NO pot starts already completed
+            val allSlots = puzzle.initialActiveRibbons + puzzle.queuedPots
+            allSlots.forEach { slot ->
+                assertTrue("Level $lvl ribbon size <= 6", slot.flowers.size <= RIBBON_CAPACITY)
+                if (slot.kind == PotKind.COLORED_TARGET) {
+                    assertFalse("Level $lvl pot must not start full bloom", slot.isFullBloom())
+                    assertTrue("Level $lvl colored pot must not start pure", slot.flowers.map { it.color }.distinct().size > 1)
+                }
+            }
+
+            // Exact count invariant: 6 * occurrences per color across initial + queue
+            val allFlowers = allSlots.flatMap { it.flowers }
+            val actualCounts = allFlowers.groupingBy { it.color }.eachCount()
+            val expectedPotCounts = puzzle.allTargetColors.groupingBy { it }.eachCount()
+            assertEquals("Level $lvl total flower count == 6 * targets", puzzle.totalTargetPots * RIBBON_CAPACITY, allFlowers.size)
+            expectedPotCounts.forEach { (color, potCount) ->
+                assertEquals("Level $lvl color $color exact count", potCount * RIBBON_CAPACITY, actualCounts[color])
+            }
             assertNotNull("Level $lvl must expose a valid Spider sub-chain hint", AStarSolver.findBestHint(puzzle.initialActiveRibbons))
         }
     }
