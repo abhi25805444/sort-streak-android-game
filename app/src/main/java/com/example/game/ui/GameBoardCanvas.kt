@@ -833,19 +833,21 @@ private fun computeBoardMetrics(w: Float, h: Float, ribbonCount: Int): BoardMetr
     val innerLeft = horizontalPad + capInset
     val innerWidth = (rackWidth - capInset * 2f).coerceAtLeast(100f)
 
-    val rackTop = (h * 0.215f).coerceIn(h * 0.185f, h * 0.24f)
     val eyeletRadius = (rackHeight * 0.34f).coerceIn(7f, 13f)
     val colWidth = innerWidth / ribbonCount.coerceAtLeast(1)
+    val potWidth = (colWidth * 0.84f).coerceIn(58f, minOf(colWidth * 0.88f, w * 0.19f, 148f))
+    val potHeight = (potWidth * 0.72f).coerceIn(44f, minOf(h * 0.105f, 110f))
+    // Keep compact headroom above pots for blooming glow & bobbing "KEY" badge (eliminates empty vertical void!)
+    val headroomAbovePot = (h * 0.044f).coerceIn(36f, 64f)
+    val rackTop = (potHeight + headroomAbovePot).coerceIn(h * 0.108f, h * 0.155f)
     val ropeTopY = rackTop + rackHeight + eyeletRadius * 0.65f
-    val ropeBottomMargin = (h * 0.072f).coerceIn(28f, 54f)
+    val ropeBottomMargin = (h * 0.068f).coerceIn(30f, 56f)
     val ropeBottomY = (h - ropeBottomMargin).coerceAtLeast(ropeTopY + 140f)
     val ropeLen = ropeBottomY - ropeTopY
-    val slotStep = (ropeLen - h * 0.030f) / (RIBBON_CAPACITY + 0.24f)
-    val firstSlotY = ropeTopY + slotStep * 0.64f
-    val flowerRadius = minOf(colWidth * 0.37f, slotStep * 0.44f).coerceAtLeast(16f)
+    val slotStep = (ropeLen - h * 0.028f) / (RIBBON_CAPACITY + 0.22f)
+    val firstSlotY = ropeTopY + slotStep * 0.62f
+    val flowerRadius = minOf(colWidth * 0.39f, slotStep * 0.45f).coerceAtLeast(16f)
     val ropeWidth = (flowerRadius * 0.24f).coerceIn(8f, 15f)
-    val potWidth = minOf(colWidth * 0.88f, rackTop * 0.82f).coerceIn(58f, 108f)
-    val potHeight = (potWidth * 0.72f).coerceIn(44f, 78f)
 
     return BoardMetrics(
         rackLeft = horizontalPad,

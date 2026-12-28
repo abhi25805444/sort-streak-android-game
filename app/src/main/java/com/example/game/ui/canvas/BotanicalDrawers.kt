@@ -624,7 +624,7 @@ private fun DrawScope.drawMiniKeyIcon(center: Offset, size: Float, pulsePhase: F
     drawLine(keyDark, Offset(center.x + size * 0.45f, center.y), Offset(center.x + size * 0.45f, center.y + size * 0.22f), (size * 0.14f).coerceAtLeast(2.1f), StrokeCap.Round)
 }
 
-private fun DrawScope.drawFourPointStar(center: Offset, radius: Float, color: Color) {
+fun DrawScope.drawFourPointStar(center: Offset, radius: Float, color: Color) {
     val path = Path().apply {
         moveTo(center.x, center.y - radius)
         quadraticTo(center.x + radius * 0.20f, center.y - radius * 0.20f, center.x + radius, center.y)

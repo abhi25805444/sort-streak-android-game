@@ -11,6 +11,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -33,13 +37,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Whatshot
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,15 +52,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -71,18 +77,21 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.game.model.MOSAIC_TILE_COUNT
+import com.example.game.ui.canvas.drawBreezeFoliageOverlay
+import com.example.game.ui.canvas.drawDriftingButterfly
+import com.example.game.ui.canvas.drawFourPointStar
 import com.example.game.ui.canvas.drawSparkleBurst
+import com.example.game.ui.canvas.drawSunlitMotes
+import com.example.game.ui.canvas.drawTranslucentClouds
 import com.example.game.ui.components.GoldFlowerCoinIcon
 import com.example.ui.theme.FlameBg
 import com.example.ui.theme.FlameOrange
 import com.example.ui.theme.ForestGreen
-import com.example.ui.theme.ForestGreenLight
 import com.example.ui.theme.GoldFrameDark
 import com.example.ui.theme.GoldFrameLight
 import com.example.ui.theme.GoldFrameMid
 import com.example.ui.theme.GoldStar
 import com.example.ui.theme.GoldStarDeep
-import com.example.ui.theme.InkDark
 import com.example.ui.theme.SubtleOutline
 import com.example.ui.theme.WarmIvoryCard
 import kotlin.math.PI
@@ -123,11 +132,59 @@ fun HomeScreen(
         animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
         label = "butterfly_path",
     )
+    val butterfly2T by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(11200, easing = LinearEasing), RepeatMode.Restart),
+        label = "butterfly2_path",
+    )
     val wingFlap by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "wing_flap",
+    )
+    val wingFlapFast by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(210, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "wing_flap_fast",
+    )
+    val motePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
+        label = "mote_phase",
+    )
+    val cloudPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(34000, easing = LinearEasing), RepeatMode.Restart),
+        label = "cloud_phase",
+    )
+    val breezeSway by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart),
+        label = "breeze_sway",
+    )
+    val glowBreath by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "glow_breath",
+    )
+    val ctaGlint by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing), RepeatMode.Restart),
+        label = "cta_glint",
+    )
+    val twinklePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+        label = "mosaic_twinkle",
     )
 
     // Animate newly unlocked triangular tile opening cleanly when returning Home
@@ -157,44 +214,48 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Fluttering animated Canvas butterfly gently drifting through the sunny sky
+        // Lightweight 60fps ambient garden layer: drifting clouds, swaying flora, sunlit pollen motes & twin butterflies
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val bx = size.width * (0.20f + 0.62f * (0.5f + 0.5f * sin(butterflyT * 2f * PI.toFloat())))
-            val by = size.height * (0.17f + 0.08f * sin(butterflyT * 4f * PI.toFloat()))
-            val wingScaleX = 0.35f + 0.65f * wingFlap
-            val heading = if (cos(butterflyT * 2f * PI.toFloat()) >= 0f) 14f else -14f
-            withTransform({
-                translate(bx, by)
-                rotate(heading, Offset.Zero)
-            }) {
-                // Left & right golden-lavender wings
-                drawOval(
-                    color = Color(0xEEFFE17D),
-                    topLeft = Offset(-22f * wingScaleX, -14f),
-                    size = Size(20f * wingScaleX, 18f),
-                )
-                drawOval(
-                    color = Color(0xEEFFA8D4),
-                    topLeft = Offset(-16f * wingScaleX, 1f),
-                    size = Size(14f * wingScaleX, 13f),
-                )
-                drawOval(
-                    color = Color(0xEEFFE17D),
-                    topLeft = Offset(2f, -14f),
-                    size = Size(20f * wingScaleX, 18f),
-                )
-                drawOval(
-                    color = Color(0xEEFFA8D4),
-                    topLeft = Offset(2f, 1f),
-                    size = Size(14f * wingScaleX, 13f),
-                )
-                // Tiny dark body
-                drawOval(
-                    color = Color(0xFF473321),
-                    topLeft = Offset(-2.5f, -11f),
-                    size = Size(5f, 22f),
-                )
-            }
+            // 1. Slow drifting translucent sky clouds behind logo
+            drawTranslucentClouds(cloudPhase)
+
+            // 2. Gentle pendulum breeze sway (±2°) on foreground grass tufts, wildflowers & corner vines
+            drawBreezeFoliageOverlay(breezeSway)
+
+            // 3. Drifting warm-gold sunlit pollen & dandelion motes
+            drawSunlitMotes(phase = motePhase, isGreenhouse = false)
+
+            // 4. First butterfly: golden-pink gliding across upper sunny sky
+            val b1Angle = butterflyT * 2f * PI.toFloat()
+            val b1x = size.width * (0.20f + 0.62f * (0.5f + 0.5f * sin(b1Angle)))
+            val b1y = size.height * (0.17f + 0.06f * sin(b1Angle * 2f))
+            val b1Wing = 0.32f + 0.68f * wingFlap
+            val b1Heading = if (cos(b1Angle) >= 0f) 14f else -14f
+            drawDriftingButterfly(
+                position = Offset(b1x, b1y),
+                headingDeg = b1Heading,
+                wingScaleX = b1Wing,
+                upperColor = Color(0xEEFFE17D),
+                lowerColor = Color(0xEEFFA8D4),
+                spotColor = Color(0xBBFFFFFF),
+                scale = 1.0f,
+            )
+
+            // 5. Second contrasting butterfly: pastel sky-blue/lavender lower figure-8 path around mosaic & flowers
+            val b2Angle = butterfly2T * 2f * PI.toFloat()
+            val b2x = size.width * (0.50f + 0.38f * sin(b2Angle))
+            val b2y = size.height * (0.66f + 0.085f * sin(b2Angle * 2f))
+            val b2Wing = 0.28f + 0.72f * wingFlapFast
+            val b2Heading = if (cos(b2Angle) >= 0f) -16f else 16f
+            drawDriftingButterfly(
+                position = Offset(b2x, b2y),
+                headingDeg = b2Heading,
+                wingScaleX = b2Wing,
+                upperColor = Color(0xEE9CE0FF),
+                lowerColor = Color(0xEED8B8FF),
+                spotColor = Color(0xDDFFFBEA),
+                scale = 0.80f,
+            )
         }
 
         Column(
@@ -297,13 +358,33 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.weight(0.55f))
 
-            // Large Golden-Framed Hexagonal Mosaic ("Scene 1" - 25 triangular tiles)
+            // Large Golden-Framed Hexagonal Mosaic ("Scene 1" - 25 triangular tiles) with breathing sunlit glow
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.86f)
                     .aspectRatio(1f),
                 contentAlignment = Alignment.Center,
             ) {
+                // Faint breathing sunlit halo behind the golden hexagon frame
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val glowR = minOf(size.width, size.height) * (0.50f + 0.045f * glowBreath)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(
+                                Color(0x66FFF4B8).copy(alpha = 0.24f + 0.14f * glowBreath),
+                                Color(0x28FFE066).copy(alpha = 0.12f + 0.08f * glowBreath),
+                                Color.Transparent,
+                            ),
+                            center = Offset(cx, cy),
+                            radius = glowR,
+                        ),
+                        radius = glowR,
+                        center = Offset(cx, cy),
+                    )
+                }
+
                 // Underlying Garden Temple artwork clipped inside regular hexagon
                 val previewTemple = if (LocalInspectionMode.current) {
                     painterResource(R.drawable.img_garden_temple_1798397419528)
@@ -320,7 +401,7 @@ fun HomeScreen(
                         .clip(HexagonShape),
                 )
 
-                // 25 Triangular Tile Cover + Golden Beveled Hexagon Frame
+                // 25 Triangular Tile Cover + Golden Beveled Hexagon Frame + Unlocked Tile Sparkles
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -372,6 +453,26 @@ fun HomeScreen(
                                 color = GoldFrameLight.copy(alpha = 0.28f),
                                 style = Stroke(width = 1.4f),
                             )
+                        }
+                    }
+
+                    // Occasional twinkling star sparkle drifting across unlocked mosaic tiles
+                    if (unlockedNow > 0) {
+                        val sparkleSlots = minOf(unlockedNow, 3)
+                        for (s in 0 until sparkleSlots) {
+                            val localT = (twinklePhase + s * 0.34f) % 1f
+                            if (localT < 0.38f) {
+                                val fade = sin((localT / 0.38f) * PI.toFloat()).coerceIn(0f, 1f)
+                                val cycleIndex = ((twinklePhase * 3f).toInt() + s * 5) % unlockedNow
+                                val tri = tiles[cycleIndex]
+                                val tx = (tri.a.x + tri.b.x + tri.c.x) / 3f
+                                val ty = (tri.a.y + tri.b.y + tri.c.y) / 3f
+                                drawFourPointStar(
+                                    center = Offset(tx, ty),
+                                    radius = r * 0.068f * (0.45f + 0.75f * fade),
+                                    color = Color(0xFFFFFBE8).copy(alpha = fade * 0.92f),
+                                )
+                            }
                         }
                     }
 
@@ -441,7 +542,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.weight(0.95f))
 
-            // Primary "Level X" Play CTA + Secondary Daily button
+            // High-Contrast Glossy 3D "Level X" Primary CTA + Warm Honey-Gold "Daily" Secondary CTA
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -449,53 +550,249 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                GlossyPlayLevelButton(
+                    levelNumber = state.levelNumber,
+                    glintPhase = ctaGlint,
                     onClick = onPlayLevel,
-                    shape = RoundedCornerShape(26.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ForestGreen,
-                        contentColor = Color.White,
-                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp)
-                        .shadow(8.dp, RoundedCornerShape(26.dp))
                         .testTag("home_play_level_button"),
+                )
+
+                GlossyDailyButton(
+                    onClick = onPlayDaily,
+                    modifier = Modifier.testTag("home_daily_button"),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Vibrant glossy sky-blue / azure 3D pill button with deep-ocean bottom bevel (4.dp),
+ * subtle white outer halo, curved top specular shine, periodic diagonal glint sweep, and press squish.
+ */
+@Composable
+private fun GlossyPlayLevelButton(
+    levelNumber: Int,
+    glintPhase: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val shape = RoundedCornerShape(30.dp)
+    val bevelDp = 4.dp
+    val pressOffsetY = if (isPressed) 3.dp else 0.dp
+    val pressScale = if (isPressed) 0.975f else 1f
+
+    Box(
+        modifier = modifier
+            .height(64.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .shadow(
+                elevation = if (isPressed) 4.dp else 10.dp,
+                shape = shape,
+                ambientColor = Color(0x660369A1),
+                spotColor = Color(0x880284C7),
+            )
+            .clip(shape)
+            .background(Color(0xFF0369A1))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
+        // Elevated glossy azure face leaving a chunky 4.dp deep-ocean bottom bevel when unpressed
+        Surface(
+            shape = shape,
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, Color(0xB3FFFFFF)),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = (bevelDp - pressOffsetY).coerceAtLeast(1.dp))
+                .offset(y = pressOffsetY * 0.4f),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF38BDF8),
+                                Color(0xFF0EA5E9),
+                                Color(0xFF0284C7),
+                            ),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Curved top specular highlight pill + periodic diagonal glint sweep
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    // Upper curved white specular shine pill
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Color(0x70FFFFFF), Color(0x14FFFFFF)),
+                            startY = 0f,
+                            endY = size.height * 0.46f,
+                        ),
+                        topLeft = Offset(size.width * 0.055f, size.height * 0.075f),
+                        size = Size(size.width * 0.89f, size.height * 0.40f),
+                        cornerRadius = CornerRadius(size.height * 0.22f, size.height * 0.22f),
+                    )
+
+                    // Periodic diagonal glint sweep gliding smoothly across face every ~4.6s
+                    if (glintPhase < 0.24f) {
+                        val t = glintPhase / 0.24f
+                        val x = -size.width * 0.30f + t * size.width * 1.60f
+                        drawLine(
+                            color = Color(0x66FFFFFF),
+                            start = Offset(x, size.height + 8f),
+                            end = Offset(x + size.height * 0.65f, -8f),
+                            strokeWidth = size.height * 0.26f,
+                            cap = StrokeCap.Butt,
+                        )
+                        drawLine(
+                            color = Color(0x38FFFFFF),
+                            start = Offset(x + size.height * 0.28f, size.height + 8f),
+                            end = Offset(x + size.height * 0.93f, -8f),
+                            strokeWidth = size.height * 0.09f,
+                            cap = StrokeCap.Butt,
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.home_play_level, state.levelNumber),
-                        style = MaterialTheme.typography.titleLarge,
+                        text = stringResource(R.string.home_play_level, levelNumber),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            shadow = Shadow(
+                                color = Color(0x88075985),
+                                offset = Offset(0f, 3f),
+                                blurRadius = 4f,
+                            ),
+                        ),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Warm glossy sunlit-cream / honey-gold 3D pill button for Daily challenge.
+ */
+@Composable
+private fun GlossyDailyButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val shape = RoundedCornerShape(28.dp)
+    val bevelDp = 4.dp
+    val pressOffsetY = if (isPressed) 3.dp else 0.dp
+    val pressScale = if (isPressed) 0.97f else 1f
+
+    Box(
+        modifier = modifier
+            .height(64.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .shadow(
+                elevation = if (isPressed) 3.dp else 7.dp,
+                shape = shape,
+                ambientColor = Color(0x448A5A12),
+                spotColor = Color(0x66B47B1B),
+            )
+            .clip(shape)
+            .background(Color(0xFFD4A44C))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
+        Surface(
+            shape = shape,
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, Color(0xE6FFFFFF)),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = (bevelDp - pressOffsetY).coerceAtLeast(1.dp))
+                .offset(y = pressOffsetY * 0.4f),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFFFFFDF7),
+                                Color(0xFFFDEFC7),
+                            ),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Color(0x88FFFFFF), Color(0x0DFFFFFF)),
+                            startY = 0f,
+                            endY = size.height * 0.46f,
+                        ),
+                        topLeft = Offset(size.width * 0.08f, size.height * 0.075f),
+                        size = Size(size.width * 0.84f, size.height * 0.38f),
+                        cornerRadius = CornerRadius(size.height * 0.22f, size.height * 0.22f),
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onPlayDaily,
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(2.dp, ForestGreenLight),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = WarmIvoryCard.copy(alpha = 0.94f),
-                        contentColor = ForestGreen,
-                    ),
-                    modifier = Modifier
-                        .height(60.dp)
-                        .testTag("home_daily_button"),
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CalendarToday,
-                        contentDescription = null,
-                        tint = ForestGreen,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = Color(0xFFC27803),
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.WbSunny,
+                            contentDescription = null,
+                            tint = Color(0xFFF59E0B),
+                            modifier = Modifier
+                                .size(9.dp)
+                                .offset(y = 2.dp),
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.daily_label),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color(0xFF6B4A12),
                     )
                 }
             }

@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Fixed-height (56.dp) non-shifting overlay displaying all 3 botanical notification tiers:
+ * Fixed-height (68.dp) non-shifting overlay displaying all 3 botanical notification tiers:
  * - Tier 1 (SMOOTH_MOVE): Frosted sunlit-ivory glass pill with double border, shimmer, sparkle icon
  * - Tier 2 (BLOOM_CELEBRATION): Playful 3D golden-emerald floating text with star & petal burst
  * - Tier 3 (INVALID_MOVE): Warm blossom-cream card with coral-rose accent stripe & micro-shake
@@ -139,7 +139,7 @@ fun BotanicalToastOverlay(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .height(68.dp),
         contentAlignment = Alignment.Center,
     ) {
         val current = displayed
@@ -228,10 +228,10 @@ private fun BloomCelebrationBanner(toast: ToastState, fxProgress: Float) {
     val petalColor = toast.accentColor ?: Color(0xFFF27EB0)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.height(54.dp),
+        modifier = Modifier.height(62.dp),
     ) {
         // Radiant golden glow & 8 twinkling stars + mini-petals bursting behind text
-        Canvas(modifier = Modifier.width(240.dp).height(54.dp)) {
+        Canvas(modifier = Modifier.width(240.dp).height(62.dp)) {
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(GoldGlow.copy(alpha = 0.65f * (1f - fxProgress * 0.35f)), Color.Transparent),

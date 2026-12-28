@@ -2,12 +2,19 @@ package com.example.game.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +58,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.game.model.AppScreen
 import com.example.game.model.GameTab
+import com.example.game.ui.canvas.drawCornerFernSilhouette
+import com.example.game.ui.canvas.drawSunlitMotes
 import com.example.game.ui.components.BotanicalToastOverlay
 import com.example.game.ui.components.BottomBoosterBar
 import com.example.game.ui.components.LeaveLevelDialog
@@ -65,6 +74,8 @@ import com.example.ui.theme.CreamCanvas
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.GoldFrameMid
 import com.example.ui.theme.GoldStarDeep
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun SortStreakScreen(
@@ -145,6 +156,20 @@ private fun GamePlayContent(
     state: GameUiState,
     viewModel: GameViewModel,
 ) {
+    val infinite = rememberInfiniteTransition(label = "greenhouse_ambient")
+    val dustPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(15000, easing = LinearEasing), RepeatMode.Restart),
+        label = "greenhouse_dust",
+    )
+    val fernSway by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(5800, easing = LinearEasing), RepeatMode.Restart),
+        label = "greenhouse_fern_sway",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -161,6 +186,27 @@ private fun GamePlayContent(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Ultra-lightweight ambient greenhouse life: soft sunlit dust motes + gentle ±2° swaying corner ferns
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawSunlitMotes(phase = dustPhase, isGreenhouse = true)
+            val swayDeg = sin(fernSway * 2f * PI.toFloat()) * 2.0f
+            val swayDegAlt = sin((fernSway + 0.42f) * 2f * PI.toFloat()) * 1.9f
+            drawCornerFernSilhouette(
+                anchor = androidx.compose.ui.geometry.Offset(-10f * density, size.height * 0.14f),
+                mirrorX = false,
+                angleDeg = swayDeg,
+                alpha = 0.16f,
+                scale = 0.92f,
+            )
+            drawCornerFernSilhouette(
+                anchor = androidx.compose.ui.geometry.Offset(size.width + 10f * density, size.height * 0.16f),
+                mirrorX = true,
+                angleDeg = -swayDegAlt,
+                alpha = 0.14f,
+                scale = 0.88f,
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -193,7 +239,7 @@ private fun GamePlayContent(
                 onToggleSound = viewModel::onToggleSound,
             )
 
-            // STRICT FIXED-HEIGHT (56.dp) OVERLAY ZONE at zIndex(50f): Zero shift & rising pots NEVER overlap text!
+            // STRICT FIXED-HEIGHT (68.dp) OVERLAY ZONE at zIndex(50f): Zero shift & rising pots NEVER overlap text!
             val hasLocks = state.activeRibbons.any { r -> r.flowers.any { it.isLocked } }
             BotanicalToastOverlay(
                 toast = state.activeToast,
@@ -236,6 +282,7 @@ private fun GamePlayContent(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .padding(top = 8.dp)
                     .zIndex(1f),
                 contentAlignment = Alignment.Center,
             ) {
