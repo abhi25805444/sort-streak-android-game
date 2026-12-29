@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -261,15 +264,17 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .widthIn(max = 520.dp)
                 .align(Alignment.Center)
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(top = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Top bar: Coin counter + Streak + Settings button
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -356,15 +361,23 @@ fun HomeScreen(
                 color = ForestGreen,
             )
 
-            Spacer(modifier = Modifier.weight(0.55f))
-
-            // Large Golden-Framed Hexagonal Mosaic ("Scene 1" - 25 triangular tiles) with breathing sunlit glow
-            Box(
+            // Flexible center area guarantees the bottom CTA bar is always 100% visible on all screen heights
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.86f)
-                    .aspectRatio(1f),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
+                // Large Golden-Framed Hexagonal Mosaic ("Scene 1" - 25 triangular tiles) with breathing sunlit glow
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(horizontal = 22.dp)
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
                 // Faint breathing sunlit halo behind the golden hexagon frame
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val cx = size.width / 2f
@@ -540,13 +553,14 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.95f))
+            }
 
-            // High-Contrast Glossy 3D "Level X" Primary CTA + Warm Honey-Gold "Daily" Secondary CTA
+            // High-Contrast Glossy 3D "▶ Level X" Primary CTA (~62%) + "Daily" Secondary CTA (~38%)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -555,13 +569,17 @@ fun HomeScreen(
                     glintPhase = ctaGlint,
                     onClick = onPlayLevel,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.65f)
+                        .height(56.dp)
                         .testTag("home_play_level_button"),
                 )
 
                 GlossyDailyButton(
                     onClick = onPlayDaily,
-                    modifier = Modifier.testTag("home_daily_button"),
+                    modifier = Modifier
+                        .weight(1.0f)
+                        .height(56.dp)
+                        .testTag("home_daily_button"),
                 )
             }
         }
@@ -569,8 +587,8 @@ fun HomeScreen(
 }
 
 /**
- * Vibrant glossy sky-blue / azure 3D pill button with deep-ocean bottom bevel (4.dp),
- * subtle white outer halo, curved top specular shine, periodic diagonal glint sweep, and press squish.
+ * Vibrant glossy sky-blue / azure 3D pill button with deep-blue bottom bevel (5.dp),
+ * crisp white outer ring, curved top specular shine, periodic diagonal glint sweep, and press squish.
  */
 @Composable
 private fun GlossyPlayLevelButton(
@@ -581,14 +599,13 @@ private fun GlossyPlayLevelButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val shape = RoundedCornerShape(30.dp)
-    val bevelDp = 4.dp
-    val pressOffsetY = if (isPressed) 3.dp else 0.dp
-    val pressScale = if (isPressed) 0.975f else 1f
+    val shape = RoundedCornerShape(28.dp)
+    val bevelDp = 5.dp
+    val pressOffsetY = if (isPressed) 2.dp else 0.dp
+    val pressScale = if (isPressed) 0.98f else 1f
 
     Box(
         modifier = modifier
-            .height(64.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -607,19 +624,20 @@ private fun GlossyPlayLevelButton(
                 onClick = onClick,
             ),
     ) {
-        // Elevated glossy azure face leaving a chunky 4.dp deep-ocean bottom bevel when unpressed
+        // Elevated glossy azure face leaving a crisp 5.dp deep-blue bottom bevel when unpressed
         Surface(
             shape = shape,
             color = Color.Transparent,
-            border = BorderStroke(1.5.dp, Color(0xB3FFFFFF)),
+            border = BorderStroke(1.5.dp, Color(0xCCFFFFFF)),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = (bevelDp - pressOffsetY).coerceAtLeast(1.dp))
-                .offset(y = pressOffsetY * 0.4f),
+                .offset(y = pressOffsetY),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(shape)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -633,10 +651,9 @@ private fun GlossyPlayLevelButton(
             ) {
                 // Curved top specular highlight pill + periodic diagonal glint sweep
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    // Upper curved white specular shine pill
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            listOf(Color(0x70FFFFFF), Color(0x14FFFFFF)),
+                            listOf(Color(0x66FFFFFF), Color(0x12FFFFFF)),
                             startY = 0f,
                             endY = size.height * 0.46f,
                         ),
@@ -645,7 +662,6 @@ private fun GlossyPlayLevelButton(
                         cornerRadius = CornerRadius(size.height * 0.22f, size.height * 0.22f),
                     )
 
-                    // Periodic diagonal glint sweep gliding smoothly across face every ~4.6s
                     if (glintPhase < 0.24f) {
                         val t = glintPhase / 0.24f
                         val x = -size.width * 0.30f + t * size.width * 1.60f
@@ -667,16 +683,27 @@ private fun GlossyPlayLevelButton(
                 }
 
                 Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color(0x88075985),
+                            modifier = Modifier
+                                .size(28.dp)
+                                .offset(y = 1.5.dp),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = stringResource(R.string.home_play_level, levelNumber),
                         style = MaterialTheme.typography.titleLarge.copy(
@@ -688,6 +715,8 @@ private fun GlossyPlayLevelButton(
                             ),
                         ),
                         color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -706,13 +735,12 @@ private fun GlossyDailyButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val shape = RoundedCornerShape(28.dp)
-    val bevelDp = 4.dp
-    val pressOffsetY = if (isPressed) 3.dp else 0.dp
-    val pressScale = if (isPressed) 0.97f else 1f
+    val bevelDp = 5.dp
+    val pressOffsetY = if (isPressed) 2.dp else 0.dp
+    val pressScale = if (isPressed) 0.98f else 1f
 
     Box(
         modifier = modifier
-            .height(64.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -738,11 +766,12 @@ private fun GlossyDailyButton(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = (bevelDp - pressOffsetY).coerceAtLeast(1.dp))
-                .offset(y = pressOffsetY * 0.4f),
+                .offset(y = pressOffsetY),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(shape)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -767,16 +796,16 @@ private fun GlossyDailyButton(
                 }
 
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.CalendarToday,
                             contentDescription = null,
                             tint = Color(0xFFC27803),
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Icon(
                             imageVector = Icons.Rounded.WbSunny,
@@ -793,6 +822,8 @@ private fun GlossyDailyButton(
                             fontWeight = FontWeight.Bold,
                         ),
                         color = Color(0xFF6B4A12),
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
