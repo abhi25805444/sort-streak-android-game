@@ -72,9 +72,10 @@ import com.example.game.ui.canvas.drawFourPointStar
 import com.example.game.ui.canvas.drawMiniShelfPot
 import com.example.game.ui.canvas.drawSunlitMotes
 import com.example.game.ui.components.BotanicalToastOverlay
+import com.example.game.ui.components.BottomBoosterBar
+import com.example.game.ui.components.BufferGuideOverlay
 import com.example.ui.theme.GoldGlow
 import kotlinx.coroutines.delay
-import com.example.game.ui.components.BottomBoosterBar
 import com.example.game.ui.components.LeaveLevelDialog
 import com.example.game.ui.components.OutOfMovesDialog
 import com.example.game.ui.components.ResetConfirmDialog
@@ -185,6 +186,7 @@ private fun GamePlayContent(
 
     var overlayOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var shelfBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var bufferButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var bloomLaunchAnchor by remember { mutableStateOf<BloomPotLaunchAnchor?>(null) }
     val flyingPotProgress = remember { Animatable(0f) }
 
@@ -361,10 +363,28 @@ private fun GamePlayContent(
                         onUndoClick = viewModel::onUndoClicked,
                         onAddBufferClick = viewModel::onAddBufferClicked,
                         onResetClick = viewModel::onRestartClicked,
+                        onBufferButtonBoundsChanged = { bufferButtonBoundsInRoot = it },
                     )
                 }
             }
         }
+
+        // Non-blocking, one-time smart Buffer Booster Guide overlay (zIndex 45f: zero shift, zero drag block)
+        BufferGuideOverlay(
+            visible = state.bufferGuideStep == BufferGuideStep.PROMPT &&
+                !state.showVictoryModal &&
+                !state.showRestartConfirm &&
+                !state.showGuideDialog &&
+                !state.showLeaveConfirm &&
+                !state.showSettingsModal &&
+                !state.isStuck,
+            bufferBoundsInRoot = bufferButtonBoundsInRoot,
+            overlayOriginInRoot = overlayOriginInRoot,
+            onDismiss = viewModel::onDismissBufferGuide,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(45f),
+        )
 
         // Top-level UNCLIPPED flying bloomed pot overlay (zIndex 60f: above board, banner & TopHud!)
         val activeBloom = state.fullBloomAnim

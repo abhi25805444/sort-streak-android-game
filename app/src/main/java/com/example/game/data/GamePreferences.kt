@@ -28,6 +28,7 @@ data class SavedProgress(
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val lastDailyCompletedDate: String = "",
+    val hasShownBufferGuide: Boolean = false,
 )
 
 data class WinRewardResult(
@@ -53,6 +54,7 @@ class GamePreferences(private val context: Context) {
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val DAILY_COMPLETED_DATE = stringPreferencesKey("daily_completed_date")
+        val HAS_SHOWN_BUFFER_GUIDE = booleanPreferencesKey("has_shown_buffer_guide")
     }
 
     val progressFlow: Flow<SavedProgress> = context.sortStreakDataStore.data.map { prefs ->
@@ -68,6 +70,7 @@ class GamePreferences(private val context: Context) {
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
             lastDailyCompletedDate = prefs[Keys.DAILY_COMPLETED_DATE] ?: "",
+            hasShownBufferGuide = prefs[Keys.HAS_SHOWN_BUFFER_GUIDE] ?: false,
         )
     }
 
@@ -95,6 +98,10 @@ class GamePreferences(private val context: Context) {
         }
     }
 
+    suspend fun markBufferGuideShown() {
+        context.sortStreakDataStore.edit { it[Keys.HAS_SHOWN_BUFFER_GUIDE] = true }
+    }
+
     suspend fun resetStreak() {
         context.sortStreakDataStore.edit { it[Keys.CURRENT_STREAK] = 0 }
     }
@@ -110,6 +117,7 @@ class GamePreferences(private val context: Context) {
             prefs[Keys.LAST_SEEN_MOSAIC] = 0
             prefs[Keys.LEVELS_COMPLETED_TOTAL] = 0
             prefs[Keys.DAILY_COMPLETED_DATE] = ""
+            prefs[Keys.HAS_SHOWN_BUFFER_GUIDE] = false
         }
     }
 

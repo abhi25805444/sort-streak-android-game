@@ -54,6 +54,13 @@ enum class ToastTier {
     INVALID_MOVE,
 }
 
+enum class BufferGuideStep {
+    IDLE,
+    PROMPT,
+    SPAWNED,
+    DONE,
+}
+
 /**
  * Immutable notification payload so contents never collapse or empty out during exit transitions.
  */
@@ -141,6 +148,8 @@ data class GameUiState(
     val validDropTargets: Set<Int> = emptySet(),
     val tutorialStep: Int? = null,
     val tutorialBannerPaused: Boolean = false,
+    val bufferGuideStep: BufferGuideStep = BufferGuideStep.IDLE,
+    val hasShownBufferGuide: Boolean = false,
     val moves: Int = 0,
     val elapsedSeconds: Int = 0,
     val bloomComboCount: Int = 0,
@@ -218,6 +227,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var timerJob: Job? = null
     private var toastJob: Job? = null
     private var tutorialJob: Job? = null
+    private var bufferIdleJob: Job? = null
+    private var bufferGuideDoneJob: Job? = null
     private var animSeq = 1L
     private var toastSeq = 1L
     private var extraSlotId = 990000L
@@ -225,12 +236,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var savedCampaignLevel = 1
     private var marimbaChainStep = 0
     private var hasShownQueueIncomingTip = false
+    private var hasShownBufferGuidePersisted = false
+    private var hasUsedBufferThisLevel = false
+    private var invalidDropCountThisLevel = 0
 
     init {
         viewModelScope.launch {
             val saved = preferences.loadOnce()
             soundSynth.isEnabled = saved.soundEnabled
             savedCampaignLevel = saved.currentLevel.coerceAtLeast(1)
+            hasShownBufferGuidePersisted = saved.hasShownBufferGuide
             val today = LevelGenerator.todayDateKey()
             _uiState.update {
                 it.copy(
@@ -246,6 +261,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     vibrationEnabled = saved.vibrationEnabled,
                     dailyDateKey = today,
                     isDailyCompletedToday = saved.lastDailyCompletedDate == today,
+                    hasShownBufferGuide = saved.hasShownBufferGuide,
+                    bufferGuideStep = if (saved.hasShownBufferGuide) BufferGuideStep.DONE else BufferGuideStep.IDLE,
                 )
             }
         }
@@ -283,6 +300,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun returnToHome() {
         stopTimer()
+        cancelBufferGuideTimers()
         soundSynth.playBooster()
         emitHaptic(GameHapticEvent.LightTap)
         _uiState.update {
@@ -295,6 +313,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 hoveredCol = null,
                 validDropTargets = emptySet(),
                 activeToast = null,
+                bufferGuideStep = if (hasShownBufferGuidePersisted) BufferGuideStep.DONE else BufferGuideStep.IDLE,
             )
         }
     }
@@ -309,10 +328,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         stopTimer()
         toastJob?.cancel()
         tutorialJob?.cancel()
+        cancelBufferGuideTimers()
         isAnimating = false
         history.clear()
         marimbaChainStep = 0
         hasShownQueueIncomingTip = false
+        hasUsedBufferThisLevel = false
+        invalidDropCountThisLevel = 0
         _uiState.update {
             it.copy(
                 isLoading = true,
@@ -327,6 +349,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 validDropTargets = emptySet(),
                 tutorialStep = null,
                 tutorialBannerPaused = false,
+                bufferGuideStep = if (hasShownBufferGuidePersisted) BufferGuideStep.DONE else BufferGuideStep.IDLE,
                 activeHint = null,
             )
         }
@@ -433,6 +456,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             getValidDropTargets(state.activeRibbons, sourceCol, startIndex)
         }
+        bufferIdleJob?.cancel()
         soundSynth.playPickup()
         emitHaptic(GameHapticEvent.LightTap)
         _uiState.update {
@@ -513,6 +537,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(activeMove = null, hoveredCol = null, validDropTargets = emptySet())
         }
+        scheduleBufferIdleTimerIfEligible()
     }
 
     fun attemptDrop(fromCol: Int, startIndex: Int, toCol: Int) {
@@ -544,6 +569,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     durationMs = 1650L,
                 )
                 clearActiveMove()
+                onInvalidDropRecorded()
             }
             DropValidationResult.CAPACITY_EXCEEDED -> {
                 soundSynth.playInvalidDrop()
@@ -555,6 +581,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     durationMs = 1650L,
                 )
                 clearActiveMove()
+                onInvalidDropRecorded()
             }
             DropValidationResult.VALID -> {
                 executeValidSubChainMove(fromCol, startIndex, toCol)
@@ -696,6 +723,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch { triggerFullBloomSequence(readyIdx) }
         } else {
             checkDeadlock()
+            evaluateTightBoardForBufferGuide()
         }
     }
 
@@ -727,10 +755,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             durationMs = 1350L,
         )
 
+        // Auto-dismiss safeguard: smoothly close Buffer guide if player blooms on their own!
+        cancelBufferIdleTimer()
         _uiState.update {
             it.copy(
                 bloomComboCount = nextCombo,
                 fullBloomAnim = FullBloomAnim(animSeq++, ribbonIndex, bloomColor, banner, hasQueue),
+                bufferGuideStep = if (it.bufferGuideStep == BufferGuideStep.PROMPT) BufferGuideStep.DONE else it.bufferGuideStep,
             )
         }
 
@@ -829,6 +860,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun triggerVictory() {
         stopTimer()
+        cancelBufferIdleTimer()
         val s = _uiState.value
         val prevTiles = s.mosaicTilesUnlocked
         val isDaily = s.activeTab == GameTab.DAILY
@@ -865,6 +897,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 isDailyCompletedToday = if (isDaily) true else it.isDailyCompletedToday,
                 showVictoryModal = true,
                 activeToast = null,
+                bufferGuideStep = if (it.bufferGuideStep == BufferGuideStep.PROMPT) BufferGuideStep.DONE else it.bufferGuideStep,
             )
         }
     }
@@ -964,6 +997,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 bloomComboCount = state.bloomComboCount,
             )
         )
+        val wasGuidePrompt = state.bufferGuideStep == BufferGuideStep.PROMPT
+        hasUsedBufferThisLevel = true
+        cancelBufferIdleTimer()
+        if (!hasShownBufferGuidePersisted) {
+            hasShownBufferGuidePersisted = true
+            viewModelScope.launch { preferences.markBufferGuideShown() }
+        }
         val newSlotId = extraSlotId++
         val extra = RibbonSlot(newSlotId, PotKind.WHITE_BUFFER, null, emptyList())
         _uiState.update {
@@ -978,9 +1018,117 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 hoveredCol = null,
                 validDropTargets = emptySet(),
                 activeHint = null,
+                hasShownBufferGuide = true,
+                bufferGuideStep = if (wasGuidePrompt) BufferGuideStep.SPAWNED else BufferGuideStep.DONE,
             )
         }
-        showNotification("Extra Buffer Added!", ToastTier.SMOOTH_MOVE, Icons.Rounded.AutoAwesome, durationMs = 1150L)
+        if (wasGuidePrompt) {
+            showNotification(
+                text = "Extra rope added! Park flowers here to unlock moves.",
+                tier = ToastTier.SMOOTH_MOVE,
+                icon = Icons.Rounded.AutoAwesome,
+                durationMs = 2800L,
+            )
+            bufferGuideDoneJob?.cancel()
+            bufferGuideDoneJob = viewModelScope.launch {
+                delay(300L)
+                _uiState.update {
+                    if (it.bufferGuideStep == BufferGuideStep.SPAWNED) {
+                        it.copy(bufferGuideStep = BufferGuideStep.DONE)
+                    } else it
+                }
+            }
+        } else {
+            showNotification("Extra Buffer Added!", ToastTier.SMOOTH_MOVE, Icons.Rounded.AutoAwesome, durationMs = 1150L)
+        }
+    }
+
+    fun onDismissBufferGuide() {
+        cancelBufferIdleTimer()
+        _uiState.update { it.copy(bufferGuideStep = BufferGuideStep.DONE) }
+    }
+
+    private fun isBufferGuideEligible(state: GameUiState = _uiState.value): Boolean =
+        state.currentScreen == AppScreen.GAME &&
+            !state.isLoading &&
+            !state.showVictoryModal &&
+            !state.showRestartConfirm &&
+            !state.showLeaveConfirm &&
+            !state.showGuideDialog &&
+            !state.areBoostersLockedLv2 &&
+            state.levelNumber >= 2 &&
+            !hasShownBufferGuidePersisted &&
+            !hasUsedBufferThisLevel &&
+            state.extraBuffersRemaining > 0 &&
+            state.bufferGuideStep == BufferGuideStep.IDLE
+
+    private fun triggerBufferGuidePrompt() {
+        val state = _uiState.value
+        if (!isBufferGuideEligible(state)) return
+        hasShownBufferGuidePersisted = true
+        cancelBufferIdleTimer()
+        _uiState.update {
+            it.copy(
+                hasShownBufferGuide = true,
+                bufferGuideStep = BufferGuideStep.PROMPT,
+            )
+        }
+        viewModelScope.launch { preferences.markBufferGuideShown() }
+    }
+
+    private fun onInvalidDropRecorded() {
+        invalidDropCountThisLevel++
+        if (invalidDropCountThisLevel >= 2 && isBufferGuideEligible()) {
+            triggerBufferGuidePrompt()
+        } else {
+            scheduleBufferIdleTimerIfEligible()
+        }
+    }
+
+    private fun evaluateTightBoardForBufferGuide() {
+        val state = _uiState.value
+        if (!isBufferGuideEligible(state)) return
+        val hasZeroEmpty = state.activeRibbons.none { it.isEmpty }
+        if (state.moves >= 2 && hasZeroEmpty) {
+            val productive = AStarSolver.countProductiveMoves(state.activeRibbons)
+            if (productive <= 1) {
+                triggerBufferGuidePrompt()
+                return
+            }
+        }
+        scheduleBufferIdleTimerIfEligible()
+    }
+
+    private fun scheduleBufferIdleTimerIfEligible() {
+        cancelBufferIdleTimer()
+        val state = _uiState.value
+        if (!isBufferGuideEligible(state)) return
+        val hasZeroEmpty = state.activeRibbons.none { it.isEmpty }
+        if (state.moves >= 1 && hasZeroEmpty && state.activeMove?.mode != MoveMode.DRAGGING && !isAnimating) {
+            bufferIdleJob = viewModelScope.launch {
+                delay(9000L)
+                val latest = _uiState.value
+                if (isBufferGuideEligible(latest) &&
+                    latest.moves >= 1 &&
+                    latest.activeRibbons.none { it.isEmpty } &&
+                    latest.activeMove?.mode != MoveMode.DRAGGING &&
+                    !isAnimating
+                ) {
+                    triggerBufferGuidePrompt()
+                }
+            }
+        }
+    }
+
+    private fun cancelBufferIdleTimer() {
+        bufferIdleJob?.cancel()
+        bufferIdleJob = null
+    }
+
+    private fun cancelBufferGuideTimers() {
+        cancelBufferIdleTimer()
+        bufferGuideDoneJob?.cancel()
+        bufferGuideDoneJob = null
     }
 
     fun onNextLevelFromVictory() {
@@ -1042,6 +1190,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onConfirmResetProgress() {
         savedCampaignLevel = 1
+        hasShownBufferGuidePersisted = false
+        cancelBufferGuideTimers()
         viewModelScope.launch {
             preferences.resetAllProgress()
             _uiState.update {
@@ -1055,6 +1205,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     streak = 0,
                     bestStreak = 0,
                     isDailyCompletedToday = false,
+                    hasShownBufferGuide = false,
+                    bufferGuideStep = BufferGuideStep.IDLE,
                     showResetConfirm = false,
                     showSettingsModal = false,
                 )
@@ -1115,6 +1267,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         stopTimer()
+        cancelBufferGuideTimers()
         soundSynth.release()
     }
 }

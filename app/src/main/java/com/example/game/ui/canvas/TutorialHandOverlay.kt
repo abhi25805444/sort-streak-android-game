@@ -121,7 +121,7 @@ fun DrawScope.drawTutorialHandGuide(
 /**
  * Draws a crisp cartoon white pointing gloved hand with index finger anchored at [tipOffset].
  */
-private fun DrawScope.drawCartoonGlovedHand(
+fun DrawScope.drawCartoonGlovedHand(
     tipOffset: Offset,
     scale: Float,
     alpha: Float,

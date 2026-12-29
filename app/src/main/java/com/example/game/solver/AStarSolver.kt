@@ -81,6 +81,51 @@ object AStarSolver {
         return bestMove
     }
 
+    /**
+     * Counts distinct legal non-looping, productive (positive-score) sub-chain moves.
+     * Used by the one-time smart Buffer guide to detect genuinely tight boards.
+     */
+    fun countProductiveMoves(ribbons: List<RibbonSlot>): Int {
+        var count = 0
+        for (from in ribbons.indices) {
+            val src = ribbons[from]
+            if (src.isEmpty) continue
+            for (startIndex in src.flowers.indices) {
+                if (!canPickupSubChain(src, startIndex)) continue
+                val subChain = src.flowers.subList(startIndex, src.flowers.size)
+                val headColor = subChain.first().color
+                val isFullSubMatching = subChain.all { it.color == headColor }
+                val prevMatchesHead = startIndex > 0 && src.flowers[startIndex - 1].color == headColor
+                if (startIndex == 0 && src.kind == PotKind.COLORED_TARGET &&
+                    src.targetColor == headColor && isFullSubMatching
+                ) {
+                    continue
+                }
+                for (to in ribbons.indices) {
+                    if (validateSubChainDrop(ribbons, from, startIndex, to) != DropValidationResult.VALID) {
+                        continue
+                    }
+                    val dst = ribbons[to]
+                    if (dst.isEmpty && startIndex == 0 && isFullSubMatching && src.isWhiteBuffer) continue
+                    if (dst.isEmpty && startIndex == 0 && src.kind == PotKind.COLORED_TARGET &&
+                        src.flowers.first().color == src.targetColor && isFullSubMatching
+                    ) continue
+                    val score = scoreMove(
+                        src = src,
+                        dst = dst,
+                        startIndex = startIndex,
+                        subChain = subChain.map { it.color },
+                        headColor = headColor,
+                        prevMatchesHead = prevMatchesHead,
+                        ribbons = ribbons,
+                    )
+                    if (score > 0) count++
+                }
+            }
+        }
+        return count
+    }
+
     private fun scoreMove(
         src: RibbonSlot,
         dst: RibbonSlot,

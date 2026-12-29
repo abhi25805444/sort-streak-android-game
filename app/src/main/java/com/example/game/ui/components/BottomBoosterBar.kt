@@ -34,9 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +73,7 @@ fun BottomBoosterBar(
     onUndoClick: () -> Unit,
     onAddBufferClick: () -> Unit,
     onResetClick: () -> Unit,
+    onBufferButtonBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -120,6 +124,7 @@ fun BottomBoosterBar(
             badgeCount = if (areBoostersLockedLv2) null else extraBuffersRemaining,
             testTag = "booster_buffer_button",
             onClick = onAddBufferClick,
+            onTileBoundsChanged = onBufferButtonBoundsChanged,
         )
 
         // Reset is ALWAYS unlocked even during Level 1 free-play handoff (Step 4)
@@ -152,6 +157,7 @@ private fun BoosterButton(
     badgeCount: Int?,
     testTag: String,
     onClick: () -> Unit,
+    onTileBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
     val transitionSpec = tween<Color>(durationMillis = 200)
     val animatedBg by animateColorAsState(
@@ -199,6 +205,11 @@ private fun BoosterButton(
                         spotColor = Color(0x2E2A261E),
                     )
                     .clip(RoundedCornerShape(20.dp))
+                    .then(
+                        if (onTileBoundsChanged != null) {
+                            Modifier.onGloballyPositioned { coords -> onTileBoundsChanged(coords.boundsInRoot()) }
+                        } else Modifier
+                    )
                     .clickable(enabled = enabled, onClick = onClick)
                     .testTag(testTag),
             ) {
