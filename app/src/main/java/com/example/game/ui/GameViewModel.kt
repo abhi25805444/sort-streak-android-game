@@ -244,25 +244,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val saved = preferences.loadOnce()
             soundSynth.isEnabled = saved.soundEnabled
-            savedCampaignLevel = saved.currentLevel.coerceAtLeast(1)
-            hasShownBufferGuidePersisted = saved.hasShownBufferGuide
+            // Scene 2 testing build: default to Level 26 (Level 25 completed, Scene 2 unlocked)
+            val effectiveLevel = if (saved.currentLevel < 26) 26 else saved.currentLevel
+            val effectiveCompleted = if (saved.levelsCompletedTotal < 25) 25 else saved.levelsCompletedTotal
+            val effectiveTiles = if (saved.currentLevel < 26) 3 else saved.mosaicTilesUnlocked
+            savedCampaignLevel = effectiveLevel
+            hasShownBufferGuidePersisted = true
             val today = LevelGenerator.todayDateKey()
             _uiState.update {
                 it.copy(
                     levelNumber = savedCampaignLevel,
-                    coins = saved.coins,
-                    mosaicTilesUnlocked = saved.mosaicTilesUnlocked,
-                    lastSeenMosaicTiles = saved.lastSeenMosaicTiles,
-                    prevMosaicTilesBeforeWin = saved.mosaicTilesUnlocked,
-                    levelsCompletedTotal = saved.levelsCompletedTotal,
-                    streak = saved.currentStreak,
-                    bestStreak = saved.bestStreak,
+                    coins = maxOf(saved.coins, 1250),
+                    mosaicTilesUnlocked = effectiveTiles,
+                    lastSeenMosaicTiles = effectiveTiles,
+                    prevMosaicTilesBeforeWin = effectiveTiles,
+                    levelsCompletedTotal = effectiveCompleted,
+                    streak = maxOf(saved.currentStreak, 25),
+                    bestStreak = maxOf(saved.bestStreak, 25),
                     soundEnabled = saved.soundEnabled,
                     vibrationEnabled = saved.vibrationEnabled,
                     dailyDateKey = today,
                     isDailyCompletedToday = saved.lastDailyCompletedDate == today,
-                    hasShownBufferGuide = saved.hasShownBufferGuide,
-                    bufferGuideStep = if (saved.hasShownBufferGuide) BufferGuideStep.DONE else BufferGuideStep.IDLE,
+                    hasShownBufferGuide = true,
+                    bufferGuideStep = BufferGuideStep.DONE,
                 )
             }
         }

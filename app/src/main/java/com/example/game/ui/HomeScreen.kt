@@ -203,6 +203,11 @@ fun HomeScreen(
         }
     }
 
+    // Dynamic scene progression: Scene 1 (levels 1-25), Scene 2 (levels 26-50), etc.
+    val currentScene = ((state.levelNumber - 1) / MOSAIC_TILE_COUNT) + 1
+    val sceneDrawableRes = if (currentScene >= 2) R.drawable.img_scene_2_conservatory else R.drawable.img_garden_temple_1798397419528
+    val sceneTitleText = stringResource(if (currentScene >= 2) R.string.scene_two_title else R.string.scene_one_title)
+
     Box(modifier = modifier.fillMaxSize()) {
         // Sunlit garden meadow backdrop with wooden picket fence & wildflowers
         val previewBg = if (LocalInspectionMode.current) {
@@ -398,15 +403,15 @@ fun HomeScreen(
                     )
                 }
 
-                // Underlying Garden Temple artwork clipped inside regular hexagon
-                val previewTemple = if (LocalInspectionMode.current) {
-                    painterResource(R.drawable.img_garden_temple_1798397419528)
+                // Underlying Scene Mosaic artwork clipped inside regular hexagon
+                val previewArtwork = if (LocalInspectionMode.current) {
+                    painterResource(sceneDrawableRes)
                 } else null
                 AsyncImage(
-                    model = R.drawable.img_garden_temple_1798397419528,
-                    contentDescription = stringResource(R.string.cd_mosaic_temple),
-                    placeholder = previewTemple,
-                    error = previewTemple,
+                    model = sceneDrawableRes,
+                    contentDescription = sceneTitleText,
+                    placeholder = previewArtwork,
+                    error = previewArtwork,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -531,7 +536,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.scene_one_title),
+                        text = sceneTitleText,
                         style = MaterialTheme.typography.titleMedium,
                         color = ForestGreen,
                     )

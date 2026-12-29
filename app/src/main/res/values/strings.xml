@@ -3,6 +3,7 @@
     <string name="level_label">Level %1$d</string>
     <string name="daily_label">Daily</string>
     <string name="scene_one_title">Scene 1</string>
+    <string name="scene_two_title">Scene 2</string>
     <string name="scene_mosaic_progress">%1$d / 25</string>
     <string name="scene_complete_badge">Scene Complete!</string>
     <string name="streak_label">Streak: %1$d</string>

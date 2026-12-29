@@ -17,18 +17,18 @@ import kotlinx.coroutines.flow.map
 private val Context.sortStreakDataStore by preferencesDataStore(name = "sort_streak_prefs")
 
 data class SavedProgress(
-    val currentLevel: Int = 1,
-    val highestUnlockedLevel: Int = 1,
-    val currentStreak: Int = 0,
-    val bestStreak: Int = 0,
-    val coins: Int = 100,
-    val mosaicTilesUnlocked: Int = 0,
-    val lastSeenMosaicTiles: Int = 0,
-    val levelsCompletedTotal: Int = 0,
+    val currentLevel: Int = 26,
+    val highestUnlockedLevel: Int = 26,
+    val currentStreak: Int = 25,
+    val bestStreak: Int = 25,
+    val coins: Int = 1250,
+    val mosaicTilesUnlocked: Int = 3,
+    val lastSeenMosaicTiles: Int = 3,
+    val levelsCompletedTotal: Int = 25,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val lastDailyCompletedDate: String = "",
-    val hasShownBufferGuide: Boolean = false,
+    val hasShownBufferGuide: Boolean = true,
 )
 
 data class WinRewardResult(
@@ -59,18 +59,18 @@ class GamePreferences(private val context: Context) {
 
     val progressFlow: Flow<SavedProgress> = context.sortStreakDataStore.data.map { prefs ->
         SavedProgress(
-            currentLevel = prefs[Keys.CURRENT_LEVEL] ?: 1,
-            highestUnlockedLevel = prefs[Keys.HIGHEST_LEVEL] ?: 1,
-            currentStreak = prefs[Keys.CURRENT_STREAK] ?: 0,
-            bestStreak = prefs[Keys.BEST_STREAK] ?: 0,
-            coins = prefs[Keys.COINS] ?: 100,
-            mosaicTilesUnlocked = (prefs[Keys.MOSAIC_TILES] ?: 0).coerceIn(0, MOSAIC_TILE_COUNT),
-            lastSeenMosaicTiles = (prefs[Keys.LAST_SEEN_MOSAIC] ?: 0).coerceIn(0, MOSAIC_TILE_COUNT),
-            levelsCompletedTotal = prefs[Keys.LEVELS_COMPLETED_TOTAL] ?: 0,
+            currentLevel = prefs[Keys.CURRENT_LEVEL] ?: 26,
+            highestUnlockedLevel = prefs[Keys.HIGHEST_LEVEL] ?: 26,
+            currentStreak = prefs[Keys.CURRENT_STREAK] ?: 25,
+            bestStreak = prefs[Keys.BEST_STREAK] ?: 25,
+            coins = prefs[Keys.COINS] ?: 1250,
+            mosaicTilesUnlocked = (prefs[Keys.MOSAIC_TILES] ?: 3).coerceIn(0, MOSAIC_TILE_COUNT),
+            lastSeenMosaicTiles = (prefs[Keys.LAST_SEEN_MOSAIC] ?: 3).coerceIn(0, MOSAIC_TILE_COUNT),
+            levelsCompletedTotal = prefs[Keys.LEVELS_COMPLETED_TOTAL] ?: 25,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
             lastDailyCompletedDate = prefs[Keys.DAILY_COMPLETED_DATE] ?: "",
-            hasShownBufferGuide = prefs[Keys.HAS_SHOWN_BUFFER_GUIDE] ?: false,
+            hasShownBufferGuide = prefs[Keys.HAS_SHOWN_BUFFER_GUIDE] ?: true,
         )
     }
 
