@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<defaultsMap>
+    <entry>
+        <key>min_required_version_code</key>
+        <value>1</value>
+    </entry>
+    <entry>
+        <key>force_update_title</key>
+        <value>Update Required</value>
+    </entry>
+    <entry>
+        <key>force_update_message</key>
+        <value>A new version of Sort Streak with fresh levels and improvements is available. Please update to continue playing.</value>
+    </entry>
+    <entry>
+        <key>initial_coins</key>
+        <value>100</value>
+    </entry>
+    <entry>
+        <key>daily_coin_reward</key>
+        <value>80</value>
+    </entry>
+</defaultsMap>

@@ -95,9 +95,16 @@ import kotlin.math.sin
 fun SortStreakScreen(
     viewModel: GameViewModel,
     modifier: Modifier = Modifier,
+    onLevelCompleteMilestone: (Int) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
+
+    LaunchedEffect(state.showVictoryModal) {
+        if (state.showVictoryModal) {
+            onLevelCompleteMilestone(state.levelNumber)
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.haptics.collect { event ->

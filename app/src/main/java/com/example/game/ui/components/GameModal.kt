@@ -614,3 +614,33 @@ fun OutOfMovesDialog(
         )
     }
 }
+
+/**
+ * Unskippable Force Update dialog displayed when Remote Config min_required_version_code > local version.
+ */
+@Composable
+fun ForceUpdateDialog(
+    title: String,
+    message: String,
+    onUpdateClick: () -> Unit,
+) {
+    GameModal(
+        title = title.uppercase(),
+        ribbonTone = GameRibbonTone.GOLDEN,
+        onDismiss = {}, // Non-dismissible
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = InkDark,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+        CozyPrimaryButton(
+            label = "Update Now",
+            onClick = onUpdateClick,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+

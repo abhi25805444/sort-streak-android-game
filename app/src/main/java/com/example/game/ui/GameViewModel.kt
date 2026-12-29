@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.game.analytics.GameAnalytics
 import com.example.game.audio.SoundSynth
 import com.example.game.data.GamePreferences
 import com.example.game.generator.LevelGenerator
@@ -17,6 +18,7 @@ import com.example.game.model.AppScreen
 import com.example.game.model.CHEST_INTERVAL_LEVELS
 import com.example.game.model.DropValidationResult
 import com.example.game.model.FlowerColor
+import com.example.game.model.MOSAIC_TILE_COUNT
 import com.example.game.model.GameBoardSnapshot
 import com.example.game.model.GameTab
 import com.example.game.model.HintSubChainMove
@@ -244,29 +246,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val saved = preferences.loadOnce()
             soundSynth.isEnabled = saved.soundEnabled
-            // Scene 2 testing build: default to Level 26 (Level 25 completed, Scene 2 unlocked)
-            val effectiveLevel = if (saved.currentLevel < 26) 26 else saved.currentLevel
-            val effectiveCompleted = if (saved.levelsCompletedTotal < 25) 25 else saved.levelsCompletedTotal
-            val effectiveTiles = if (saved.currentLevel < 26) 3 else saved.mosaicTilesUnlocked
-            savedCampaignLevel = effectiveLevel
-            hasShownBufferGuidePersisted = true
+            savedCampaignLevel = saved.currentLevel.coerceAtLeast(1)
+            hasShownBufferGuidePersisted = saved.hasShownBufferGuide
             val today = LevelGenerator.todayDateKey()
             _uiState.update {
                 it.copy(
                     levelNumber = savedCampaignLevel,
-                    coins = maxOf(saved.coins, 1250),
-                    mosaicTilesUnlocked = effectiveTiles,
-                    lastSeenMosaicTiles = effectiveTiles,
-                    prevMosaicTilesBeforeWin = effectiveTiles,
-                    levelsCompletedTotal = effectiveCompleted,
-                    streak = maxOf(saved.currentStreak, 25),
-                    bestStreak = maxOf(saved.bestStreak, 25),
+                    coins = saved.coins,
+                    mosaicTilesUnlocked = saved.mosaicTilesUnlocked,
+                    lastSeenMosaicTiles = saved.lastSeenMosaicTiles,
+                    prevMosaicTilesBeforeWin = saved.mosaicTilesUnlocked,
+                    levelsCompletedTotal = saved.levelsCompletedTotal,
+                    streak = saved.currentStreak,
+                    bestStreak = saved.bestStreak,
                     soundEnabled = saved.soundEnabled,
                     vibrationEnabled = saved.vibrationEnabled,
                     dailyDateKey = today,
                     isDailyCompletedToday = saved.lastDailyCompletedDate == today,
-                    hasShownBufferGuide = true,
-                    bufferGuideStep = BufferGuideStep.DONE,
+                    hasShownBufferGuide = saved.hasShownBufferGuide,
+                    bufferGuideStep = if (saved.hasShownBufferGuide) BufferGuideStep.DONE else BufferGuideStep.IDLE,
                 )
             }
         }
@@ -329,6 +327,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadLevel(levelNumber: Int, isDaily: Boolean) {
+        GameAnalytics.logLevelStart(if (isDaily) 0 else levelNumber)
         stopTimer()
         toastJob?.cancel()
         tutorialJob?.cancel()
@@ -870,6 +869,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val isDaily = s.activeTab == GameTab.DAILY
         val reward = preferences.recordLevelWin(s.levelNumber, isDaily, s.currentLevel?.dailyDateKey)
         if (!isDaily) savedCampaignLevel = s.levelNumber + 1
+
+        GameAnalytics.logLevelComplete(s.levelNumber, s.moves, s.elapsedSeconds, stars = 3)
+        if (reward.newMosaicTiles >= MOSAIC_TILE_COUNT) {
+            GameAnalytics.logSceneUnlocked(((s.levelNumber - 1) / MOSAIC_TILE_COUNT) + 1)
+        }
 
         val stars = when {
             s.moves <= (s.totalTargetPots * 6).coerceAtLeast(12) -> 3
