@@ -734,7 +734,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        delay(680L)
+        delay(620L)
 
         val unlockTargets = mutableListOf<LockBreakAnim>()
         val unlockedActive = _uiState.value.activeRibbons.mapIndexed { rIdx, slot ->
@@ -795,7 +795,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        delay(420L)
+        val isFinalPot = updatedCompleted.size >= _uiState.value.totalTargetPots
+        delay(if (isFinalPot) 450L else 420L)
         _uiState.update { it.copy(shiftedFromIndex = null, incomingPotIndex = null) }
 
         // Advance Tutorial Step 2 -> Step 3 strictly after Blue Pot bloom + pot re-centering finishes
@@ -811,7 +812,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        if (updatedCompleted.size >= _uiState.value.totalTargetPots) {
+        if (isFinalPot) {
             triggerVictory()
             isAnimating = false
             return

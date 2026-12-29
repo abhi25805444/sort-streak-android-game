@@ -124,24 +124,30 @@ class SolverAndGeneratorTest {
     fun generatedLevelsFollowProgressionTableAndExactInvariants() {
         val expectedTargets = mapOf(
             1 to (4 to 0),
-            2 to (4 to 0),
-            3 to (5 to 0),
-            4 to (6 to 1),
-            5 to (7 to 2),
-            6 to (7 to 2),
-            7 to (8 to 3),
-            8 to (8 to 3),
+            2 to (3 to 0),
+            3 to (4 to 0),
+            4 to (5 to 0),
+            5 to (6 to 1),
+            6 to (6 to 1),
+            7 to (7 to 2),
+            8 to (7 to 2),
+            9 to (8 to 3),
+            10 to (8 to 3),
         )
 
-        for (lvl in 1..12) {
+        for (lvl in 1..15) {
             val puzzle = LevelGenerator.generateLevel(lvl)
             expectedTargets[lvl]?.let { (total, queued) ->
                 assertEquals("Level $lvl total targets", total, puzzle.totalTargetPots)
                 assertEquals("Level $lvl queued pots", queued, puzzle.queuedPots.size)
             }
-            if (lvl >= 9) {
+            if (lvl >= 11) {
                 assertTrue("Level $lvl should have 9+ targets", puzzle.totalTargetPots >= 9)
                 assertTrue("Level $lvl should have 4+ queued pots", puzzle.queuedPots.size >= 4)
+                assertTrue(
+                    "Level $lvl (9+ colors) should include an overflow White Buffer Pot late in queue",
+                    puzzle.queuedPots.any { it.isWhiteBuffer && it.isEmpty }
+                )
             }
 
             // White Buffer starts empty on shelf
@@ -166,6 +172,22 @@ class SolverAndGeneratorTest {
                 assertEquals("Level $lvl color $color exact count", potCount * RIBBON_CAPACITY, actualCounts[color])
             }
             assertNotNull("Level $lvl must expose a valid Spider sub-chain hint", AStarSolver.findBestHint(puzzle.initialActiveRibbons))
+
+            // Verify at least 2 immediate productive opening moves
+            var validOpeningMoves = 0
+            for (srcIdx in puzzle.initialActiveRibbons.indices) {
+                val src = puzzle.initialActiveRibbons[srcIdx]
+                if (src.isEmpty) continue
+                for (fIdx in src.flowers.indices) {
+                    if (src.flowers[fIdx].isLocked) continue
+                    for (dstIdx in puzzle.initialActiveRibbons.indices) {
+                        if (dstIdx != srcIdx && validateSubChainDrop(puzzle.initialActiveRibbons, srcIdx, fIdx, dstIdx) == DropValidationResult.VALID) {
+                            validOpeningMoves++
+                        }
+                    }
+                }
+            }
+            assertTrue("Level $lvl must have >= 2 valid opening moves", validOpeningMoves >= 2)
         }
     }
 

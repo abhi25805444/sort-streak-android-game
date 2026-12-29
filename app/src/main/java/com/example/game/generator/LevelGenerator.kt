@@ -23,12 +23,13 @@ import kotlin.random.Random
 object LevelGenerator {
 
     private enum class ChunkProfile {
-        HIGH,          // Level 2: [3,2,1], [2,2,2], [3,3]
-        MEDIUM_HIGH,   // Level 3: mostly pairs [2,2,2], [2,2,1,1]
-        MEDIUM,        // Level 4: [2,2,1,1], [2,1,1,1,1]
-        MIXED_50,      // Levels 5-6: ~50% chunked
-        LIGHT_30,      // Levels 7-8: ~30% chunked
-        EXPERT,        // Levels 9+: mostly singles with rare pairs
+        VERY_EASY_BLOCKS,  // Level 2: [4,2], [3,3]
+        EASY_RELAXING,     // Level 3: [3,2,1], [3,3]
+        GENTLE_STEP_UP,    // Level 4: [2,2,2], [3,2,1]
+        PAIRS_HEAVY,       // Level 5: mostly pairs [2,2,2], [2,2,1,1]
+        MIXED_60,          // Levels 6-7: ~60% paired chunks
+        LIGHT_40,          // Levels 8-10: ~40% paired chunks
+        EXPERT,            // Levels 11+: 15-25% paired chunks
     }
 
     private data class QueueLevelConfig(
@@ -38,6 +39,8 @@ object LevelGenerator {
         val lockCount: Int,
         val chunkProfile: ChunkProfile,
         val weightInitialColors: Boolean = false,
+        val reverseShuffleSwaps: Int? = null,
+        val includeOverflowBufferInQueue: Boolean = false,
     )
 
     private fun configForLevel(levelNumber: Int): QueueLevelConfig = when (levelNumber) {
@@ -46,69 +49,96 @@ object LevelGenerator {
             initialActiveTargets = 4,
             mysteryCount = 0,
             lockCount = 0,
-            chunkProfile = ChunkProfile.HIGH,
+            chunkProfile = ChunkProfile.VERY_EASY_BLOCKS,
         )
+        // Level 2 — Very Easy Confidence Builder (3 colors, 0 queued, 4 cols total)
         2 -> QueueLevelConfig(
+            totalTargets = 3,
+            initialActiveTargets = 3,
+            mysteryCount = 0,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.VERY_EASY_BLOCKS,
+            reverseShuffleSwaps = 3,
+        )
+        // Level 3 — Easy & Relaxing (4 colors, 0 queued, 5 cols total)
+        3 -> QueueLevelConfig(
             totalTargets = 4,
             initialActiveTargets = 4,
             mysteryCount = 0,
             lockCount = 0,
-            chunkProfile = ChunkProfile.HIGH,
+            chunkProfile = ChunkProfile.EASY_RELAXING,
+            reverseShuffleSwaps = 5,
         )
-        3 -> QueueLevelConfig(
+        // Level 4 — Gentle Step-Up (5 colors, 0 queued, 6 cols total fitting fully on shelf)
+        4 -> QueueLevelConfig(
             totalTargets = 5,
             initialActiveTargets = 5,
             mysteryCount = 0,
             lockCount = 0,
-            chunkProfile = ChunkProfile.MEDIUM_HIGH,
+            chunkProfile = ChunkProfile.GENTLE_STEP_UP,
+            reverseShuffleSwaps = 7,
         )
-        4 -> QueueLevelConfig(
+        // Level 5 — Introducing the Conveyor Queue (6 colors, 1 queued pot)
+        5 -> QueueLevelConfig(
             totalTargets = 6,
             initialActiveTargets = 5,
-            mysteryCount = 1,
+            mysteryCount = 0,
             lockCount = 0,
-            chunkProfile = ChunkProfile.MEDIUM,
+            chunkProfile = ChunkProfile.PAIRS_HEAVY,
             weightInitialColors = true,
         )
-        5 -> QueueLevelConfig(
-            totalTargets = 7,
-            initialActiveTargets = 5,
-            mysteryCount = 1,
-            lockCount = 0,
-            chunkProfile = ChunkProfile.MIXED_50,
-            weightInitialColors = true,
-        )
+        // Level 6 — Light-Moderate (6 colors, 1 queued pot, ~60% paired chunks)
         6 -> QueueLevelConfig(
-            totalTargets = 7,
+            totalTargets = 6,
             initialActiveTargets = 5,
-            mysteryCount = 2,
-            lockCount = 1,
-            chunkProfile = ChunkProfile.MIXED_50,
+            mysteryCount = 0,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.MIXED_60,
             weightInitialColors = true,
         )
+        // Level 7 — Light-Moderate (7 colors, 2 queued pots, ~60% paired chunks)
         7 -> QueueLevelConfig(
-            totalTargets = 8,
+            totalTargets = 7,
             initialActiveTargets = 5,
-            mysteryCount = 2,
-            lockCount = 1,
-            chunkProfile = ChunkProfile.LIGHT_30,
+            mysteryCount = 0,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.MIXED_60,
+            weightInitialColors = true,
         )
+        // Level 8 — Moderate Challenge (7 colors, 2 queued pots, light mystery flowers)
         8 -> QueueLevelConfig(
+            totalTargets = 7,
+            initialActiveTargets = 5,
+            mysteryCount = 1,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.LIGHT_40,
+        )
+        // Level 9 — Moderate Challenge (8 colors, 3 queued pots)
+        9 -> QueueLevelConfig(
+            totalTargets = 8,
+            initialActiveTargets = 5,
+            mysteryCount = 1,
+            lockCount = 0,
+            chunkProfile = ChunkProfile.LIGHT_40,
+        )
+        // Level 10 — Moderate Challenge (8 colors, 3 queued pots, 2 mystery + 1 lock)
+        10 -> QueueLevelConfig(
             totalTargets = 8,
             initialActiveTargets = 5,
             mysteryCount = 2,
             lockCount = 1,
-            chunkProfile = ChunkProfile.LIGHT_30,
+            chunkProfile = ChunkProfile.LIGHT_40,
         )
         else -> {
-            // Levels 9+: 9 to 10+ target pots (4–5 queued pots)
-            val total = if (levelNumber <= 10) 9 else if (levelNumber % 3 == 0) 10 else 9
+            // Levels 11+: 9 to 10+ target pots (4–5 queued pots) + overflow White Buffer late in queue
+            val total = if (levelNumber <= 12) 9 else if (levelNumber % 3 == 0) 10 else 9
             QueueLevelConfig(
                 totalTargets = total,
                 initialActiveTargets = 5,
                 mysteryCount = 2 + (levelNumber % 2),
                 lockCount = 1,
                 chunkProfile = ChunkProfile.EXPERT,
+                includeOverflowBufferInQueue = total >= 9,
             )
         }
     }
@@ -125,7 +155,7 @@ object LevelGenerator {
             initialActiveTargets = 4,
             mysteryCount = 2,
             lockCount = 1,
-            chunkProfile = ChunkProfile.MEDIUM,
+            chunkProfile = ChunkProfile.MIXED_60,
         )
         return buildLevel(
             levelNumber = 0,
@@ -277,16 +307,27 @@ object LevelGenerator {
         val initialColors = chosenColors.take(config.initialActiveTargets)
         val queuedColors = chosenColors.drop(config.initialActiveTargets)
 
-        // Generate all stacks across initial + queued together if weighting is enabled,
-        // otherwise partition cleanly in balanced waves to keep solvability crystal clear.
-        val (initialStacks, queuedStacks) = if (config.weightInitialColors && queuedColors.isNotEmpty()) {
-            buildWeightedShelfAndQueueStacks(
-                initialColors = initialColors,
-                queuedColors = queuedColors,
-                profile = config.chunkProfile,
-                rng = rng,
-            )
-        } else {
+        // For Levels 2–4, reverse-shuffle from clean solved color blocks with strictly limited swaps
+        // so minimum moves stays predictable, breezy, and relaxing without ever needing boosters.
+        val (initialStacks, queuedStacks) = when {
+            config.reverseShuffleSwaps != null && queuedColors.isEmpty() -> {
+                val init = buildReverseShuffledStacks(
+                    colors = initialColors,
+                    swapCount = config.reverseShuffleSwaps,
+                    profile = config.chunkProfile,
+                    rng = rng,
+                )
+                init to emptyList()
+            }
+            config.weightInitialColors && queuedColors.isNotEmpty() -> {
+                buildWeightedShelfAndQueueStacks(
+                    initialColors = initialColors,
+                    queuedColors = queuedColors,
+                    profile = config.chunkProfile,
+                    rng = rng,
+                )
+            }
+            else -> {
             val init = buildChunkedStacks(initialColors, config.chunkProfile, rng)
             val qList = mutableListOf<List<FlowerColor>>()
             var qCursor = 0
@@ -308,6 +349,7 @@ object LevelGenerator {
                 qCursor += waveSize
             }
             init.toMutableList() to qList
+            }
         }
 
         // Extra safety check: if any queued pot happened to end up pure (all 6 same), swap 1 flower with an initial pot
@@ -356,6 +398,20 @@ object LevelGenerator {
                 kind = PotKind.COLORED_TARGET,
                 targetColor = targetColor,
                 flowers = flList,
+            )
+        }.toMutableList()
+
+        // On 9+ color levels (Levels 11+), include an overflow White Buffer Pot late in the queue
+        if (config.includeOverflowBufferInQueue && queuedPots.size >= 2) {
+            val insertAt = (queuedPots.size - 1).coerceAtLeast(1)
+            queuedPots.add(
+                insertAt,
+                RibbonSlot(
+                    id = slotId++,
+                    kind = PotKind.WHITE_BUFFER,
+                    targetColor = null,
+                    flowers = emptyList(),
+                ),
             )
         }
 
@@ -464,6 +520,76 @@ object LevelGenerator {
     }
 
     /**
+     * Controlled reverse-shuffle stack generator for early relaxing levels (Levels 2–4):
+     * Starts from solved pure color blocks [c,c,c,c,c,c] and applies strictly [swapCount]
+     * clean contiguous chunk swaps (sizes 2–3). Guarantees:
+     * - Exact 6 flowers per target color.
+     * - Every pot has >= 2 distinct colors (never starts completed or pure).
+     * - Predictable, gentle move counts solvable smoothly without boosters.
+     */
+    private fun buildReverseShuffledStacks(
+        colors: List<FlowerColor>,
+        swapCount: Int,
+        profile: ChunkProfile,
+        rng: Random,
+    ): MutableList<MutableList<FlowerColor>> {
+        val n = colors.size
+        repeat(60) {
+            val stacks = colors.map { c -> MutableList(RIBBON_CAPACITY) { c } }.toMutableList()
+            val allowedSizes = when (profile) {
+                ChunkProfile.VERY_EASY_BLOCKS -> listOf(2, 3)
+                ChunkProfile.EASY_RELAXING -> listOf(2, 3, 2)
+                else -> listOf(2, 2, 1, 2)
+            }
+            var done = 0
+            var guard = 0
+            while (done < swapCount && guard < 80) {
+                guard++
+                val a = rng.nextInt(n)
+                var b = rng.nextInt(n)
+                if (a == b) b = (b + 1) % n
+                val blockSize = allowedSizes.random(rng)
+                val maxStart = RIBBON_CAPACITY - blockSize
+                val startA = when {
+                    profile == ChunkProfile.VERY_EASY_BLOCKS -> if (rng.nextFloat() < 0.75f) maxStart else (maxStart - 2).coerceAtLeast(0)
+                    done < 2 -> maxStart
+                    else -> rng.nextInt(maxStart + 1)
+                }
+                val startB = when {
+                    profile == ChunkProfile.VERY_EASY_BLOCKS -> if (rng.nextFloat() < 0.75f) maxStart else (maxStart - 2).coerceAtLeast(0)
+                    else -> rng.nextInt(maxStart + 1)
+                }
+                // Skip no-op swaps where slices are identical
+                val sliceA = stacks[a].subList(startA, startA + blockSize).toList()
+                val sliceB = stacks[b].subList(startB, startB + blockSize).toList()
+                if (sliceA == sliceB) continue
+                for (i in 0 until blockSize) {
+                    stacks[a][startA + i] = sliceB[i]
+                    stacks[b][startB + i] = sliceA[i]
+                }
+                done++
+            }
+            val anyPure = stacks.any { it.distinct().size == 1 }
+            val anySolved = stacks.indices.any { idx -> stacks[idx].all { it == colors[idx] } }
+            if (!anyPure && !anySolved) {
+                return stacks
+            }
+        }
+
+        // Guaranteed relaxing cyclic chunked fallback ([4,2] for Lv2, [3,2,1]/[2,2,2] for Lv3–4)
+        return MutableList(n) { i ->
+            val c = colors[i]
+            val next = colors[(i + 1) % n]
+            val prev = colors[(i + n - 1) % n]
+            when (profile) {
+                ChunkProfile.VERY_EASY_BLOCKS -> mutableListOf(c, c, c, c, next, next)
+                ChunkProfile.EASY_RELAXING -> mutableListOf(c, c, c, next, next, prev)
+                else -> mutableListOf(c, c, prev, prev, next, next)
+            }
+        }
+    }
+
+    /**
      * Controlled chunking / fragmentation stack builder:
      * Breaks each color's 6 flowers into inviting grouped runs according to [profile],
      * distributes them across [colors.size] stacks of size 6, and ensures ZERO stacks
@@ -508,7 +634,7 @@ object LevelGenerator {
                 val diffColorBins = eligible.filter { idx ->
                     bins[idx].isEmpty() || bins[idx].last() != chunk.color
                 }
-                val chosenBin = if (diffColorBins.isNotEmpty() && (profile != ChunkProfile.HIGH || rng.nextFloat() < 0.75f)) {
+                val chosenBin = if (diffColorBins.isNotEmpty() && (profile != ChunkProfile.VERY_EASY_BLOCKS || rng.nextFloat() < 0.75f)) {
                     diffColorBins.random(rng)
                 } else {
                     eligible.random(rng)
@@ -527,7 +653,11 @@ object LevelGenerator {
 
         // Guaranteed deterministic chunked cyclic fallback (never starts completed!)
         return when (profile) {
-            ChunkProfile.HIGH, ChunkProfile.MEDIUM_HIGH -> List(colors.size) { i ->
+            ChunkProfile.VERY_EASY_BLOCKS,
+            ChunkProfile.EASY_RELAXING,
+            ChunkProfile.GENTLE_STEP_UP,
+            ChunkProfile.PAIRS_HEAVY,
+            -> List(colors.size) { i ->
                 val c = colors[i]
                 val next = colors[(i + 1) % colors.size]
                 val prev = colors[(i + colors.size - 1) % colors.size]
@@ -543,33 +673,29 @@ object LevelGenerator {
     }
 
     private fun chunkPatternForProfile(profile: ChunkProfile, rng: Random): List<Int> = when (profile) {
-        ChunkProfile.HIGH -> when (rng.nextInt(3)) {
-            0 -> listOf(3, 2, 1)
-            1 -> listOf(2, 2, 2)
-            else -> listOf(3, 3)
+        ChunkProfile.VERY_EASY_BLOCKS -> if (rng.nextBoolean()) listOf(4, 2) else listOf(3, 3)
+        ChunkProfile.EASY_RELAXING -> when (rng.nextInt(3)) {
+            0 -> listOf(3, 3)
+            1 -> listOf(3, 2, 1)
+            else -> listOf(2, 2, 2)
         }
-        ChunkProfile.MEDIUM_HIGH -> when (rng.nextInt(4)) {
+        ChunkProfile.GENTLE_STEP_UP -> if (rng.nextBoolean()) listOf(2, 2, 2) else listOf(3, 2, 1)
+        ChunkProfile.PAIRS_HEAVY -> when (rng.nextInt(3)) {
             0 -> listOf(2, 2, 2)
-            1 -> listOf(2, 2, 1, 1)
-            2 -> listOf(2, 2, 1, 1)
-            else -> listOf(3, 2, 1)
-        }
-        ChunkProfile.MEDIUM -> when (rng.nextInt(3)) {
-            0 -> listOf(2, 2, 1, 1)
-            1 -> listOf(2, 1, 1, 1, 1)
+            1 -> listOf(2, 2, 2)
             else -> listOf(2, 2, 1, 1)
         }
-        ChunkProfile.MIXED_50 -> if (rng.nextBoolean()) {
+        ChunkProfile.MIXED_60 -> if (rng.nextFloat() < 0.60f) {
             listOf(2, 2, 1, 1)
         } else {
             listOf(2, 1, 1, 1, 1)
         }
-        ChunkProfile.LIGHT_30 -> if (rng.nextFloat() < 0.30f) {
+        ChunkProfile.LIGHT_40 -> if (rng.nextFloat() < 0.40f) {
             listOf(2, 1, 1, 1, 1)
         } else {
             listOf(1, 1, 1, 1, 1, 1)
         }
-        ChunkProfile.EXPERT -> if (rng.nextFloat() < 0.18f) {
+        ChunkProfile.EXPERT -> if (rng.nextFloat() < 0.20f) {
             listOf(2, 1, 1, 1, 1)
         } else {
             listOf(1, 1, 1, 1, 1, 1)

@@ -18,23 +18,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.model.PotKind
@@ -69,6 +75,22 @@ private class SlotPhysics(initialXFrac: Float) {
     val unrollScaleY = Animatable(1f)
 }
 
+/**
+ * Root-space geometry of a blooming pot when it hands off from GameBoardCanvas
+ * to the unclipped top-level flying overlay in SortStreakScreen (240ms -> 620ms).
+ */
+data class BloomPotLaunchAnchor(
+    val animId: Long,
+    val centerXInRoot: Float,
+    val bottomYInRoot: Float,
+    val potWidth: Float,
+    val potHeight: Float,
+)
+
+const val BLOOM_TOTAL_DURATION_MS = 620
+const val BLOOM_HANDOFF_MS = 240f
+const val BLOOM_HANDOFF_FRACTION = BLOOM_HANDOFF_MS / BLOOM_TOTAL_DURATION_MS
+
 @Composable
 fun GameBoardCanvas(
     state: GameUiState,
@@ -86,12 +108,15 @@ fun GameBoardCanvas(
     onTapSelectFlower: (col: Int, startIndex: Int) -> Unit,
     onAttemptDrop: (fromCol: Int, startIndex: Int, toCol: Int) -> Unit,
     onCancelMove: () -> Unit,
+    onBloomPotAnchorCaptured: (BloomPotLaunchAnchor) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val boardCd = stringResource(R.string.cd_game_board)
     val density = LocalDensity.current
     val dragThresholdPx = with(density) { 8.dp.toPx() }
-    val bloomPopLiftPx = with(density) { 22.dp.toPx() }
+    val bloomPopLiftPx = with(density) { 12.dp.toPx() }
+    var boardOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var boardSize by remember { mutableStateOf(IntSize.Zero) }
 
     // Always read freshest state & callbacks inside pointerInput(Unit) so gestures NEVER cancel mid-drag!
     val latestState by rememberUpdatedState(state)
@@ -236,12 +261,32 @@ fun GameBoardCanvas(
         }
     }
 
-    // Clean 3-beat Full Bloom sequence (650ms total)
+    // Clean Full Bloom sequence (620ms total: 0-240ms pop+retract+check in board, 240-620ms unclipped flight overlay)
     val bloomAnimProgress = remember { Animatable(0f) }
+    val latestAnchorCallback by rememberUpdatedState(onBloomPotAnchorCaptured)
+    LaunchedEffect(state.fullBloomAnim?.id, boardOriginInRoot, boardSize) {
+        val anim = state.fullBloomAnim
+        if (anim != null && boardSize.width > 0 && boardSize.height > 0 && state.activeRibbons.isNotEmpty()) {
+            val m = computeBoardMetrics(boardSize.width.toFloat(), boardSize.height.toFloat(), state.activeRibbons.size)
+            val rIdx = anim.ribbonIndex.coerceIn(0, state.activeRibbons.lastIndex)
+            val frac = slotPhysicsMap[state.activeRibbons[rIdx].id]?.xFrac?.value
+                ?: ((rIdx + 0.5f) / state.activeRibbons.size)
+            val rx = m.innerLeft + m.innerWidth * frac
+            latestAnchorCallback(
+                BloomPotLaunchAnchor(
+                    animId = anim.id,
+                    centerXInRoot = boardOriginInRoot.x + rx,
+                    bottomYInRoot = boardOriginInRoot.y + m.rackTop + 4f - bloomPopLiftPx,
+                    potWidth = m.potWidth * 1.14f,
+                    potHeight = m.potHeight * 1.14f,
+                )
+            )
+        }
+    }
     LaunchedEffect(state.fullBloomAnim?.id) {
         if (state.fullBloomAnim != null) {
             bloomAnimProgress.snapTo(0f)
-            bloomAnimProgress.animateTo(1f, tween(650, easing = LinearEasing))
+            bloomAnimProgress.animateTo(1f, tween(BLOOM_TOTAL_DURATION_MS, easing = LinearEasing))
         } else {
             bloomAnimProgress.snapTo(0f)
         }
@@ -279,7 +324,21 @@ fun GameBoardCanvas(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .clipToBounds() // Clip incoming/outgoing columns cleanly at board edges!
+            .onGloballyPositioned { coords ->
+                boardOriginInRoot = coords.positionInRoot()
+                boardSize = coords.size
+            }
+            // Clip left/right edges ONLY so rising bouquets, pots & sparkles are NEVER sliced vertically!
+            .drawWithContent {
+                clipRect(
+                    left = 0f,
+                    top = -10_000f,
+                    right = size.width,
+                    bottom = size.height + 10_000f,
+                ) {
+                    this@drawWithContent.drawContent()
+                }
+            }
             .semantics { contentDescription = boardCd }
             .testTag("game_board_canvas"),
     ) {
@@ -444,9 +503,13 @@ fun GameBoardCanvas(
                 } else emptyList()
             } else emptyList()
 
-            // 1. Valid Destination Pills & Active Hover Golden-Amber Glow
+            val bloomAnim = state.fullBloomAnim
+            val bloomP = bloomAnimProgress.value
+
+            // 1. Valid Destination Pills & Active Hover Golden-Amber Glow (hidden immediately during Full Bloom!)
             val tutorialSpec = state.tutorialSpec
             val highlightDestinations = when {
+                bloomAnim != null -> emptySet()
                 activeMove != null -> validTargets
                 tutorialSpec != null && !state.tutorialBannerPaused -> setOf(tutorialSpec.targetCol)
                 else -> emptySet()
@@ -501,13 +564,11 @@ fun GameBoardCanvas(
             }
 
             // 2. Color-matched satin ribbons anchored at eyelet pivot (50%, 0%) with pendulum tilt & bloom retract
-            val bloomAnim = state.fullBloomAnim
-            val bloomP = bloomAnimProgress.value
             ribbons.forEachIndexed { rIdx, slot ->
                 val isBloomRibbon = bloomAnim != null && bloomAnim.ribbonIndex == rIdx
-                // Beat 2 (80–280ms -> bloomP 0.12..0.44): retract ribbon upward into eyelet so NO dead rope hangs!
+                // Retract ribbon smoothly upward into eyelet during 0–240ms so NO dead rope hangs!
                 val retractScaleY = if (isBloomRibbon) {
-                    (1f - ((bloomP - 0.12f) / 0.32f).coerceIn(0f, 1f)).coerceAtLeast(0f)
+                    (1f - ((bloomP - 0.06f) / 0.30f).coerceIn(0f, 1f)).coerceAtLeast(0f)
                 } else ropeUnrolls[rIdx]
 
                 if (retractScaleY > 0.02f) {
@@ -537,29 +598,47 @@ fun GameBoardCanvas(
                 eyeletRadius = m.eyeletRadius,
             )
 
-            // 4. Scaled (~35% larger) ceramic flower pots sitting prominently on top of the shelf
+            // 4. Ceramic flower pots sitting prominently on top of the shelf
             ribbons.forEachIndexed { rIdx, slot ->
                 val rx = ropeXs[rIdx]
                 if (bloomAnim != null && bloomAnim.ribbonIndex == rIdx) {
-                    // Beat 1-2 (0..0.44): tight initial pop close to shelf (-22.dp) so text is NEVER covered
-                    // Beat 3 (0.44..1.0): smoothly fly bloomed bouquet up into the top progress shelf!
-                    val popT = (bloomP / 0.44f).coerceIn(0f, 1f)
-                    val flightT = ((bloomP - 0.44f) / 0.56f).coerceIn(0f, 1f)
-                    val easedFlight = flightT * flightT
+                    // Beat 1 (0–240ms): Bloom pop in-place with attached snappy green ✓ fading out by 220ms.
+                    // At 240ms+, the top-level SortStreakScreen overlay flies the pot unclipped to the progress shelf!
+                    if (bloomP < BLOOM_HANDOFF_FRACTION) {
+                        val popT = (bloomP / BLOOM_HANDOFF_FRACTION).coerceIn(0f, 1f)
+                        val easedPop = sin(popT * PI.toFloat() * 0.5f)
+                        val curBottomY = m.rackTop + 4f - bloomPopLiftPx * easedPop
+                        val potScale = 1f + 0.14f * easedPop
 
-                    val curX = lerp(rx, w * 0.5f, easedFlight)
-                    val basePopY = m.rackTop + 4f - bloomPopLiftPx * sin(popT * PI.toFloat() * 0.5f)
-                    val curBottomY = if (bloomP < 0.44f) basePopY else lerp(m.rackTop + 4f - bloomPopLiftPx, -m.potHeight * 0.6f, easedFlight)
-                    val potScale = 1f + 0.14f * sin(bloomP * PI.toFloat())
+                        drawMiniShelfPot(
+                            centerX = rx,
+                            bottomY = curBottomY,
+                            potWidth = m.potWidth * potScale,
+                            potHeight = m.potHeight * potScale,
+                            color = bloomAnim.color,
+                        )
 
-                    drawMiniShelfPot(
-                        centerX = curX,
-                        bottomY = curBottomY,
-                        potWidth = m.potWidth * potScale,
-                        potHeight = m.potHeight * potScale,
-                        color = bloomAnim.color,
+                        // Brief snappy green ✓ attached inside the pot body, fading out cleanly by 220ms!
+                        val elapsedMs = bloomP * BLOOM_TOTAL_DURATION_MS
+                        if (elapsedMs < 220f) {
+                            val checkIn = (elapsedMs / 85f).coerceIn(0f, 1f)
+                            val checkOut = if (elapsedMs > 135f) (1f - (elapsedMs - 135f) / 85f).coerceIn(0f, 1f) else 1f
+                            val checkScale = 0.55f + 0.55f * sin(checkIn * PI.toFloat() * 0.5f)
+                            val checkCenter = Offset(rx, curBottomY - m.potHeight * potScale * 0.44f)
+                            drawCheckmarkCircle(
+                                center = checkCenter,
+                                radius = (m.potWidth * 0.22f * checkScale).coerceIn(10f, 22f),
+                                alpha = checkOut,
+                            )
+                        }
+                    }
+                    drawSparkleBurst(
+                        center = Offset(rx, m.rackTop - m.potHeight * 0.42f),
+                        progress = bloomP,
+                        color = bloomAnim.color.lightColor,
+                        maxRadius = m.potWidth * 1.45f,
+                        count = 14,
                     )
-                    drawSparkleBurst(Offset(rx, m.rackTop - m.potHeight * 0.42f), bloomP, bloomAnim.color.lightColor, m.potWidth * 1.45f, 14)
                 } else {
                     val fillCount = if (slot.kind == PotKind.COLORED_TARGET && slot.targetColor != null) {
                         slot.flowers.takeWhile { it.color == slot.targetColor }.size
@@ -625,10 +704,10 @@ fun GameBoardCanvas(
                         val baseCenter = Offset(rx + shakeX, m.firstSlotY + sIdx * m.slotStep)
 
                         if (isBloomRibbon) {
-                            // Beat 1 (0–260ms -> bloomP 0f..0.40f): Clean straight upward cascade, ZERO zig-zag!
+                            // Clean straight upward cascade finishing by ~240ms (zero zig-zag!)
                             val reverseOrder = (slot.flowers.lastIndex - sIdx).coerceAtLeast(0)
-                            val stagger = reverseOrder * 0.045f
-                            val lt = ((bloomP - stagger) / 0.34f).coerceIn(0f, 1f)
+                            val stagger = reverseOrder * 0.032f
+                            val lt = ((bloomP - stagger) / 0.24f).coerceIn(0f, 1f)
                             if (lt < 1f) {
                                 val fy = lerp(baseCenter.y, m.rackTop - m.potHeight * 0.36f, lt * lt)
                                 val sc = (1f - 0.52f * lt).coerceAtLeast(0.28f)

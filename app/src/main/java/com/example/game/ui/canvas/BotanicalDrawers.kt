@@ -673,10 +673,15 @@ fun DrawScope.drawKeyUnlockTrail(
     drawMiniKeyIcon(cur, 20f, p)
 }
 
-fun DrawScope.drawCheckmarkCircle(center: Offset, radius: Float) {
-    drawCircle(color = Color.White, radius = radius + 3f, center = center)
+fun DrawScope.drawCheckmarkCircle(center: Offset, radius: Float, alpha: Float = 1f) {
+    if (alpha <= 0.02f) return
+    drawCircle(color = Color.White.copy(alpha = alpha), radius = radius + 3f, center = center)
     drawCircle(
-        brush = Brush.verticalGradient(listOf(Color(0xFF47C978), ValidGreenBorder), center.y - radius, center.y + radius),
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFF47C978).copy(alpha = alpha), ValidGreenBorder.copy(alpha = alpha)),
+            center.y - radius,
+            center.y + radius,
+        ),
         radius = radius,
         center = center,
     )
@@ -685,7 +690,11 @@ fun DrawScope.drawCheckmarkCircle(center: Offset, radius: Float) {
         lineTo(center.x - radius * 0.12f, center.y + radius * 0.36f)
         lineTo(center.x + radius * 0.46f, center.y - radius * 0.34f)
     }
-    drawPath(check, Color.White, style = Stroke(width = (radius * 0.32f).coerceAtLeast(2.4f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(
+        check,
+        Color.White.copy(alpha = alpha),
+        style = Stroke(width = (radius * 0.32f).coerceAtLeast(2.4f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
 }
 
 fun DrawScope.drawFlowerNode(

@@ -2,6 +2,8 @@ package com.example.game.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -41,11 +43,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
@@ -59,8 +68,12 @@ import com.example.R
 import com.example.game.model.AppScreen
 import com.example.game.model.GameTab
 import com.example.game.ui.canvas.drawCornerFernSilhouette
+import com.example.game.ui.canvas.drawFourPointStar
+import com.example.game.ui.canvas.drawMiniShelfPot
 import com.example.game.ui.canvas.drawSunlitMotes
 import com.example.game.ui.components.BotanicalToastOverlay
+import com.example.ui.theme.GoldGlow
+import kotlinx.coroutines.delay
 import com.example.game.ui.components.BottomBoosterBar
 import com.example.game.ui.components.LeaveLevelDialog
 import com.example.game.ui.components.OutOfMovesDialog
@@ -170,9 +183,32 @@ private fun GamePlayContent(
         label = "greenhouse_fern_sway",
     )
 
+    var overlayOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var shelfBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var bloomLaunchAnchor by remember { mutableStateOf<BloomPotLaunchAnchor?>(null) }
+    val flyingPotProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(state.fullBloomAnim?.id) {
+        if (state.fullBloomAnim != null) {
+            flyingPotProgress.snapTo(0f)
+            delay(BLOOM_HANDOFF_MS.toLong())
+            flyingPotProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = BLOOM_TOTAL_DURATION_MS - BLOOM_HANDOFF_MS.toInt(),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        } else {
+            flyingPotProgress.snapTo(0f)
+            bloomLaunchAnchor = null
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords -> overlayOriginInRoot = coords.positionInRoot() }
             .background(CreamCanvas),
     ) {
         val previewPainter = if (LocalInspectionMode.current) {
@@ -237,6 +273,7 @@ private fun GamePlayContent(
                 onBackHome = viewModel::requestLeaveLevel,
                 onOpenGuide = viewModel::onOpenGuide,
                 onToggleSound = viewModel::onToggleSound,
+                onShelfCanvasBoundsChanged = { shelfBoundsInRoot = it },
             )
 
             // STRICT FIXED-HEIGHT (68.dp) OVERLAY ZONE at zIndex(50f): Zero shift & rising pots NEVER overlap text!
@@ -297,6 +334,7 @@ private fun GamePlayContent(
                         onTapSelectFlower = viewModel::onTapSelectFlower,
                         onAttemptDrop = viewModel::attemptDrop,
                         onCancelMove = viewModel::clearActiveMove,
+                        onBloomPotAnchorCaptured = { anchor -> bloomLaunchAnchor = anchor },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -325,6 +363,71 @@ private fun GamePlayContent(
                         onResetClick = viewModel::onRestartClicked,
                     )
                 }
+            }
+        }
+
+        // Top-level UNCLIPPED flying bloomed pot overlay (zIndex 60f: above board, banner & TopHud!)
+        val activeBloom = state.fullBloomAnim
+        val launchAnchor = bloomLaunchAnchor
+        val flightT = flyingPotProgress.value
+        if (activeBloom != null &&
+            launchAnchor != null &&
+            launchAnchor.animId == activeBloom.id &&
+            flightT > 0f &&
+            flightT < 1f &&
+            shelfBoundsInRoot.width > 1f
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(60f),
+            ) {
+                val startPt = Offset(
+                    x = launchAnchor.centerXInRoot - overlayOriginInRoot.x,
+                    y = launchAnchor.bottomYInRoot - overlayOriginInRoot.y,
+                )
+                val slots = state.totalTargetPots.coerceAtLeast(1)
+                val nextSlotIdx = state.completedShelfPots.size.coerceIn(0, slots - 1)
+                val step = shelfBoundsInRoot.width / slots
+                val endPt = Offset(
+                    x = (shelfBoundsInRoot.left + step * (nextSlotIdx + 0.5f)) - overlayOriginInRoot.x,
+                    y = (shelfBoundsInRoot.bottom - 8f) - overlayOriginInRoot.y,
+                )
+                val arcPull = if (startPt.x > endPt.x) 42f else -42f
+                val ctrlPt = Offset(
+                    x = (startPt.x + endPt.x) * 0.5f + arcPull,
+                    y = minOf(startPt.y, endPt.y) - 64f,
+                )
+                fun bezier(t: Float): Offset {
+                    val inv = 1f - t
+                    return Offset(
+                        x = inv * inv * startPt.x + 2f * inv * t * ctrlPt.x + t * t * endPt.x,
+                        y = inv * inv * startPt.y + 2f * inv * t * ctrlPt.y + t * t * endPt.y,
+                    )
+                }
+
+                // 5 tiny twinkling golden/petal sparkles trailing along the curved arc path
+                for (i in 1..5) {
+                    val tt = (flightT - i * 0.075f).coerceIn(0f, 1f)
+                    if (tt <= 0f) continue
+                    val sp = bezier(tt)
+                    val fade = (1f - i / 6f) * (1f - flightT * 0.25f)
+                    drawFourPointStar(
+                        center = Offset(sp.x, sp.y - launchAnchor.potHeight * 0.28f),
+                        radius = (11f - i * 1.4f).coerceAtLeast(3.5f),
+                        color = if (i % 2 == 0) activeBloom.color.lightColor.copy(alpha = fade) else GoldGlow.copy(alpha = fade),
+                    )
+                }
+
+                val cur = bezier(flightT)
+                val scale = 1.0f + (0.45f - 1.0f) * flightT
+                drawMiniShelfPot(
+                    centerX = cur.x,
+                    bottomY = cur.y,
+                    potWidth = launchAnchor.potWidth * scale,
+                    potHeight = launchAnchor.potHeight * scale,
+                    color = activeBloom.color,
+                )
             }
         }
 

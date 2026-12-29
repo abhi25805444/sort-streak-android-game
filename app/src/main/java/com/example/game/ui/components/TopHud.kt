@@ -1,6 +1,10 @@
 package com.example.game.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -28,13 +32,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +88,7 @@ fun TopHud(
     onBackHome: () -> Unit,
     onOpenGuide: () -> Unit,
     onToggleSound: () -> Unit,
+    onShelfCanvasBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val timeText = formatTimer(elapsedSeconds)
@@ -86,6 +98,18 @@ fun TopHud(
         animationSpec = tween(180),
         label = "shelf_alpha",
     )
+    var prevCompletedCount by remember { mutableIntStateOf(completedShelfPots.size) }
+    val landedBounce = remember { Animatable(1f) }
+    LaunchedEffect(completedShelfPots.size) {
+        if (completedShelfPots.size > prevCompletedCount) {
+            landedBounce.snapTo(1.36f)
+            landedBounce.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
+            )
+        }
+        prevCompletedCount = completedShelfPots.size
+    }
 
     Column(
         modifier = modifier
@@ -209,7 +233,10 @@ fun TopHud(
                         Canvas(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(46.dp)
+                                .onGloballyPositioned { coords ->
+                                    onShelfCanvasBoundsChanged(coords.boundsInRoot())
+                                },
                         ) {
                             val slots = totalTargetPots.coerceAtLeast(1)
                             val step = size.width / slots
@@ -229,7 +256,9 @@ fun TopHud(
                             for (i in 0 until slots) {
                                 val cx = step * (i + 0.5f)
                                 if (i < completedShelfPots.size) {
-                                    drawMiniShelfPot(cx, shelfY, potW, potH, completedShelfPots[i])
+                                    val isNewest = i == completedShelfPots.lastIndex
+                                    val s = if (isNewest) landedBounce.value else 1f
+                                    drawMiniShelfPot(cx, shelfY, potW * s, potH * s, completedShelfPots[i])
                                 } else {
                                     drawGreyPotSilhouette(cx, shelfY, potW, potH)
                                 }
