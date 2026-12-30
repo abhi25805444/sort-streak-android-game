@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "169676855167",
+    "project_id": "sort-streak-80235",
+    "storage_bucket": "sort-streak-80235.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:169676855167:android:7c471c92aefab52d216c4a",
+        "android_client_info": {
+          "package_name": "com.forever7.sortstreak"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBg277c1T6Ub5Oqbq1Dz5Xr4ujGSylolnM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
