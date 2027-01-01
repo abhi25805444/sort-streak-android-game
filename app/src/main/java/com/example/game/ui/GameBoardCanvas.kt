@@ -914,11 +914,15 @@ private fun computeBoardMetrics(w: Float, h: Float, ribbonCount: Int): BoardMetr
 
     val eyeletRadius = (rackHeight * 0.34f).coerceIn(7f, 13f)
     val colWidth = innerWidth / ribbonCount.coerceAtLeast(1)
-    val potWidth = (colWidth * 0.84f).coerceIn(58f, minOf(colWidth * 0.88f, w * 0.19f, 148f))
-    val potHeight = (potWidth * 0.72f).coerceIn(44f, minOf(h * 0.105f, 110f))
+    val maxPotWidth = maxOf(58f, minOf(colWidth * 0.88f, w * 0.19f, 148f))
+    val potWidth = (colWidth * 0.84f).coerceIn(58f, maxPotWidth)
+    val maxPotHeight = maxOf(44f, minOf(h * 0.105f, 110f))
+    val potHeight = (potWidth * 0.72f).coerceIn(44f, maxPotHeight)
     // Keep compact headroom above pots for blooming glow & bobbing "KEY" badge (eliminates empty vertical void!)
     val headroomAbovePot = (h * 0.044f).coerceIn(36f, 64f)
-    val rackTop = (potHeight + headroomAbovePot).coerceIn(h * 0.108f, h * 0.155f)
+    val minRackTop = h * 0.108f
+    val maxRackTop = maxOf(minRackTop, h * 0.155f)
+    val rackTop = (potHeight + headroomAbovePot).coerceIn(minRackTop, maxRackTop)
     val ropeTopY = rackTop + rackHeight + eyeletRadius * 0.65f
     val ropeBottomMargin = (h * 0.068f).coerceIn(30f, 56f)
     val ropeBottomY = (h - ropeBottomMargin).coerceAtLeast(ropeTopY + 140f)
